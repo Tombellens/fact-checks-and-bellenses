@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+data/
+logs/
+cache/
+*.parquet
+.env
+corpus_report.txt
