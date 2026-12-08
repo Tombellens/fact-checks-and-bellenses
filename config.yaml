@@ -1,0 +1,81 @@
+# Fact-checks and balances: pilot configuration.
+# Every stage reads this file. Paths are for the workstation.
+# Secrets are read from the environment only: ANTHROPIC_API_KEY, EXA_API_KEY (or BRAVE_API_KEY).
+
+paths:
+  cr_dir: /home/tom/data/us/congressional-record/output
+  bioguide: /home/tom/data/bioguide_members.json
+  processed: data/processed
+  cache: cache
+  outputs: outputs
+  call_log: logs/calls.jsonl
+
+corpus:
+  congress: 117
+  # Congress start and end dates. A speech belongs to a Congress if start <= date < end.
+  congress_dates:
+    116: ["2019-01-03", "2021-01-03"]
+    117: ["2021-01-03", "2023-01-03"]
+    118: ["2023-01-03", "2025-01-03"]
+  # Party fixes for members whose single Bioguide partyName is wrong for part of the period.
+  party_overrides:
+    - {bioguide: S001191, party: Independent, from: "2022-12-09"}   # Sinema
+  # Independents, coded by the party they caucus with (for stratification only).
+  caucus_overrides:
+    S000033: Democratic   # Sanders
+    K000383: Democratic   # King
+    S001191: Democratic   # Sinema (continued to caucus with Democrats)
+
+sampling:
+  n_speeches: 50
+  seed: 117
+  strata: [chamber, caucus]
+  min_words: 150            # substantive words (after procedural sentences are removed)
+  max_words: 1500           # pilot cost guard; biases toward shorter speeches (stated in cost report)
+  max_per_speaker: 1
+
+models:
+  extraction: claude-haiku-5-5
+  agent: claude-sonnet-5-5
+
+# USD per million tokens. Update here when prices change.
+# Cache writes: 5-minute TTL = 1.25x input, 1-hour TTL = 2x input.
+prices:
+  claude-haiku-5-5:  {input: 0.10, output: 0.50, cache_read: 0.01, cache_write_5m: 0.125, cache_write_1h: 0.20}
+  claude-sonnet-5-5: {input: 2.00, output: 10.00, cache_read: 0.10, cache_write_5m: 2.50, cache_write_1h: 4.00}
+  batch_discount: 0.5         # Message Batches bill 50% of the token prices above
+  search_per_1k:              # external search APIs, USD per 1,000 requests. Check the provider before large runs.
+    exa: 7.00
+    brave: 5.00
+
+budget:
+  session_cap_usd: 200
+  ask_above_usd: 50          # scripts refuse runs estimated above this unless --i-approved is passed
+
+web_agent:
+  search_backend: exa         # exa | brave
+  max_searches_per_claim: 3
+  results_per_search: 5
+  # Fact-check sources, excluded from search queries and again after retrieval.
+  # A bare domain blocks that domain and its subdomains. An entry with "*" is a glob
+  # matched against host + path (lower case), for outlets whose fact-checks live in a section.
+  blocked_domains:
+    - politifact.com
+    - factcheck.org
+    - snopes.com
+    - leadstories.com
+    - fullfact.org
+    - checkyourfact.com
+    - truthorfiction.com
+    - factcheck.afp.com
+    - poynter.org
+    - "*washingtonpost.com/*fact-check*"
+    - "*apnews.com/*fact-check*"
+    - "*apnews.com/hub/ap-fact-check*"
+    - "*reuters.com/fact-check*"
+    - "*usatoday.com/*factcheck*"
+    - "*cnn.com/*fact-check*"
+    - "*nytimes.com/*fact-check*"
+
+kb_agent:
+  kb_version: votes_bills     # swap to compare KB versions, e.g. votes_bills_crs
