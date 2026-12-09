@@ -6,13 +6,17 @@ Code is written and committed on a laptop and run on the workstation. The corpus
 
 ## Setup (workstation)
 
+The project uses Python 3.12 (`.python-version`) and exact package versions from `uv.lock`, so every run uses the same dependencies. [uv](https://docs.astral.sh/uv/) installs both without sudo, and the system Python (3.10 on the workstation) is left alone.
+
 ```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh     # once; installs uv into ~/.local/bin
 cd ~/projects/fact-checks-and-bellenses
 git pull
-python3 -m venv .venv
-.venv/bin/pip install -e '.[dev]'
+uv sync --locked --extra dev                       # creates .venv with Python 3.12 from uv.lock
 .venv/bin/pytest -q
 ```
+
+After a dependency change in `pyproject.toml`, run `uv lock` and commit `uv.lock`. Optional extras: `--extra web` (page fetching and date extraction), `--extra kb` (knowledge-base index).
 
 API keys are read from environment variables only, never from files: `ANTHROPIC_API_KEY`, and `EXA_API_KEY` (or `BRAVE_API_KEY`) for the web agent. Set them in your shell, not in this repo.
 
