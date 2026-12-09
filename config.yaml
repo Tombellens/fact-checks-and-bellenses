@@ -5,6 +5,7 @@
 paths:
   cr_dir: /home/tom/data/us/congressional-record/output
   bioguide: /home/tom/data/bioguide_members.json
+  voteview_members: data/raw/voteview/HS{congress}_members.csv   # downloaded on first run
   processed: data/processed
   cache: cache
   outputs: outputs
@@ -17,9 +18,11 @@ corpus:
     116: ["2019-01-03", "2021-01-03"]
     117: ["2021-01-03", "2023-01-03"]
     118: ["2023-01-03", "2025-01-03"]
-  # Party fixes for members whose single Bioguide partyName is wrong for part of the period.
+  # Party is taken per Congress from Voteview. Overrides are for switches inside a Congress
+  # (date range, "to" exclusive). They win over Voteview.
   party_overrides:
-    - {bioguide: S001191, party: Independent, from: "2022-12-09"}   # Sinema
+    - {bioguide: S001191, party: Democratic, from: "2021-01-03", to: "2022-12-09"}   # Sinema
+    - {bioguide: S001191, party: Independent, from: "2022-12-09"}
   # Independents, coded by the party they caucus with (for stratification only).
   caucus_overrides:
     S000033: Democratic   # Sanders

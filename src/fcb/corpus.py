@@ -12,6 +12,7 @@ import re
 from collections import Counter
 from datetime import date, datetime
 from glob import glob
+from pathlib import Path
 from typing import Any, Iterator
 
 import pandas as pd
@@ -24,6 +25,10 @@ _SEG = pysbd.Segmenter(language="en", clean=False, char_span=True)
 _LABEL_RX = re.compile(
     r"^\s*(?:Mr|Mrs|Ms|Miss|Dr)\.\s+[A-Z][A-Za-z'’\-. ]*?[A-Z]{2,}[A-Za-z'’\-]*(?:\s+of\s+[A-Z][A-Za-z ]+?)?\.\s+"
 )
+
+
+# An address to the chair near the start marks an Unknown item as probably a speech that lost its speaker.
+_CHAIR_RX = re.compile(r"\b(?:Mr\.|Madam|Mrs\.|Ms\.) (?:President|Speaker|Chair(?:man|woman)?)\b")
 
 
 def _is_none(v: Any) -> bool:
@@ -59,29 +64,68 @@ def iter_files(cr_dir: str, start: str, end: str) -> Iterator[str]:
                 yield from sorted(glob(os.path.join(day_dir, "json", "*.json")))
 
 
-class Members:
-    """Bioguide lookup with date-aware party overrides and caucus coding."""
+VOTEVIEW_PARTY = {100: "Democratic", 200: "Republican", 328: "Independent"}
+VOTEVIEW_URL = "https://voteview.com/static/data/out/members/HS{congress}_members.csv"
 
-    def __init__(self, bioguide_path: str, party_overrides: list[dict], caucus_overrides: dict[str, str]):
+
+def ensure_voteview_members(path: Path, congress: int) -> Path:
+    """Download Voteview's member file for one Congress if it is not on disk yet."""
+    path = Path(path)
+    if not path.exists():
+        import httpx
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        r = httpx.get(VOTEVIEW_URL.format(congress=congress), timeout=60, follow_redirects=True)
+        r.raise_for_status()
+        path.write_bytes(r.content)
+    return path
+
+
+class Members:
+    """Speaker metadata: party per Congress from Voteview, names and states from the Bioguide cache.
+
+    Party resolution, first match wins (recorded in `party_source`):
+      1. config party_overrides with a date range (switches inside a Congress, e.g. Sinema)
+      2. Voteview party_code for this member, Congress and chamber
+      3. Bioguide partyName (the member's CURRENT party; flagged, may be wrong for past Congresses)
+    """
+
+    def __init__(self, bioguide_path: str, voteview_path: str | None, congress: int,
+                 party_overrides: list[dict] | None, caucus_overrides: dict[str, str] | None):
         with open(bioguide_path, encoding="utf-8") as fh:
             recs = json.load(fh)
         self.by_id = {r["bioguideId"]: r for r in recs if r.get("bioguideId")}
+        self.vv: dict[tuple[str, str], set[str]] = {}
+        if voteview_path:
+            vv = pd.read_csv(voteview_path, dtype={"bioguide_id": str})
+            vv = vv[vv["congress"] == congress]
+            for row in vv.itertuples():
+                if isinstance(row.bioguide_id, str):
+                    name = VOTEVIEW_PARTY.get(int(row.party_code), f"voteview_{int(row.party_code)}")
+                    self.vv.setdefault((row.bioguide_id, row.chamber), set()).add(name)
         self.party_overrides = party_overrides or []
         self.caucus_overrides = caucus_overrides or {}
 
-    def lookup(self, bioguide: str, on: date) -> dict[str, Any]:
-        r = self.by_id.get(bioguide)
-        if r is None:
-            return {"speaker_name": None, "party": None, "caucus": None, "state": None, "district": None}
-        party = r.get("partyName")
+    def _party(self, bioguide: str, chamber: str, on: str) -> tuple[str | None, str]:
         for o in self.party_overrides:
-            if o["bioguide"] == bioguide and on.isoformat() >= str(o["from"]):
-                party = o["party"]
-        caucus = self.caucus_overrides.get(bioguide, party)
+            if o["bioguide"] == bioguide and str(o.get("from", "0000")) <= on < str(o.get("to", "9999")):
+                return o["party"], "override"
+        parties = self.vv.get((bioguide, chamber))
+        if parties and len(parties) == 1:
+            return next(iter(parties)), "voteview"
+        if parties:
+            return "|".join(sorted(parties)), "voteview_multiple"
+        r = self.by_id.get(bioguide)
+        return (r.get("partyName"), "bioguide_current") if r else (None, "missing")
+
+    def lookup(self, bioguide: str, chamber: str, on: date) -> dict[str, Any]:
+        party, source = self._party(bioguide, chamber, on.isoformat())
+        r = self.by_id.get(bioguide, {})
         return {
             "speaker_name": r.get("name"),
             "party": party,
-            "caucus": caucus,
+            "party_source": source,
+            "caucus": self.caucus_overrides.get(bioguide, party),
             "state": r.get("state"),
             "district": r.get("district"),
         }
@@ -90,7 +134,10 @@ class Members:
 def load_speeches(cfg: dict[str, Any], start: str, end: str, congress: int) -> tuple[pd.DataFrame, dict]:
     """All floor speeches of one Congress, plus diagnostics on what was excluded."""
     ccfg = cfg["corpus"]
-    members = Members(str(cfg["paths"]["bioguide"]), ccfg.get("party_overrides"), ccfg.get("caucus_overrides"))
+    vv_path = cfg["paths"].get("voteview_members")
+    vv_path = ensure_voteview_members(Path(str(vv_path).format(congress=congress)), congress) if vv_path else None
+    members = Members(str(cfg["paths"]["bioguide"]), vv_path, congress,
+                      ccfg.get("party_overrides"), ccfg.get("caucus_overrides"))
     diag: Counter = Counter()
     rows = []
     for path in iter_files(str(cfg["paths"]["cr_dir"]), start, end):
@@ -122,6 +169,9 @@ def load_speeches(cfg: dict[str, Any], start: str, end: str, congress: int) -> t
                 # Parser lost the speaker label; real speech text can sit here. Counted, not used.
                 diag["unknown_items"] += 1
                 diag["unknown_words"] += nw
+                if _CHAIR_RX.search(text[:300]):
+                    diag["unknown_items_speechlike"] += 1
+                    diag["unknown_words_speechlike"] += nw
                 continue
             if kind != "speech":
                 continue
@@ -135,9 +185,8 @@ def load_speeches(cfg: dict[str, Any], start: str, end: str, congress: int) -> t
             body, offset = strip_label(text, speaker)
             if offset == 0:
                 diag["speech_label_not_stripped"] += 1
-            m = members.lookup(str(bid), d)
-            if m["party"] is None:
-                diag["speech_items_bioguide_not_in_cache"] += 1
+            m = members.lookup(str(bid), str(h.get("chamber")), d)
+            diag[f"party_source_{m['party_source']}"] += 1
             rows.append({
                 "speech_id": f"{doc_id}-item{it.get('itemno')}",
                 "doc_id": doc_id,

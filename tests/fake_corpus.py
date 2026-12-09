@@ -13,8 +13,12 @@ MEMBERS = [
     ("E000005", "Eps, Ed", "Republican", "Iowa", "House", "Mr. EPS"),
     ("F000006", "Phi, Flo", "Democratic", "Oregon", "Senate", "Ms. PHI"),
     ("S000033", "Sanders, Bernard", "Independent", "Vermont", "Senate", "Mr. SANDERS"),
-    ("S001191", "Sinema, Kyrsten", "Democratic", "Arizona", "Senate", "Ms. SINEMA"),
+    ("S001191", "Sinema, Kyrsten", "Independent", "Arizona", "Senate", "Ms. SINEMA"),
+    ("M001183", "Manchin, Joe", "Independent", "West Virginia", "Senate", "Mr. MANCHIN"),
 ]
+# Party in the 117th per Voteview; the Bioguide partyName above is the CURRENT party.
+VOTEVIEW_117 = {"A000001": 100, "B000002": 200, "C000003": 100, "D000004": 200, "E000005": 200,
+                "F000006": 100, "S000033": 328, "S001191": 100, "M001183": 100}
 
 SUBSTANTIVE = (
     "The unemployment rate fell to 3.6 percent in March according to the Bureau of Labor Statistics. "
@@ -25,7 +29,7 @@ SUBSTANTIVE = (
 )
 
 
-def build(root: Path, seed: int = 1) -> tuple[Path, Path]:
+def build(root: Path, seed: int = 1) -> tuple[Path, Path, Path]:
     rng = random.Random(seed)
     cr = root / "output"
     bioguide = root / "bioguide_members.json"
@@ -34,6 +38,11 @@ def build(root: Path, seed: int = 1) -> tuple[Path, Path]:
          for b, n, p, s, c, _ in MEMBERS],
         open(bioguide, "w"),
     )
+    voteview = root / "HS117_members.csv"
+    with open(voteview, "w") as fh:
+        fh.write("congress,chamber,icpsr,party_code,bioname,bioguide_id\n")
+        for b, n, _, _, c, _ in MEMBERS:
+            fh.write(f'117,{c},1,{VOTEVIEW_117[b]}.0,"{n.upper()}",{b}\n')
     days = ["2021-01-01", "2021-03-02", "2021-06-15", "2022-12-15", "2023-01-05"]
     for d in days:
         y, m, dd = d.split("-")
@@ -63,4 +72,4 @@ def build(root: Path, seed: int = 1) -> tuple[Path, Path]:
                "content": [{"kind": "speech", "speaker": "Ms. ALPHA", "speaker_bioguide": "A000001", "turn": "0", "itemno": "1",
                             "text": "Ms. ALPHA. Madam Speaker, " + SUBSTANTIVE * 3}]}
         json.dump(ext, open(jdir / f"CREC-{d}-pt1-PgE1.json", "w"))
-    return cr, bioguide
+    return cr, bioguide, voteview

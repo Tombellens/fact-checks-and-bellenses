@@ -46,10 +46,10 @@ Corpus rules, all set in `config.yaml`:
 - **Floor speech only:** Extensions of Remarks and Daily Digest pages are excluded.
 - **One speech is one speaking turn** (`kind == "speech"`) with a Bioguide ID. Presiding officers and the Clerk have none and are excluded.
 - **Speech ID** is `{file id}-item{itemno}` and **sentence ID** is `{speech_id}-s{NNN}`.
-- **Party** comes from the Bioguide cache, with date-aware fixes for party switchers. Independents are coded by the party they caucus with, for stratification only.
+- **Party** is taken per Congress from Voteview's member file, which is downloaded on the first run. The Bioguide cache holds each member's *current* party (Manchin shows as Independent), so it is only a flagged fallback (`party_source`). Switches inside a Congress (Sinema, December 2022) are set by date in `config.yaml`. Independents are coded by the party they caucus with, for stratification only.
 - **Procedural sentences** (unanimous consent requests, yielding time, quorum calls and so on; rules in `src/fcb/procedural.py`) are flagged and kept out of extraction. They will appear in `rejected_sentences` with stage `procedural`.
 - **Sampling:** stratified by chamber × caucus, with a fixed seed. Eligible speeches have 150–1,500 substantive words and at most one speech per member.
-- **Diagnostics:** `outputs/corpus_diagnostics_c117.json` counts what was excluded. That includes items the parser left without a speaker (`kind == "Unknown"`), which can hold real speech text.
+- **Diagnostics:** `outputs/corpus_diagnostics_c117.json` counts what was excluded. That includes items the parser left without a speaker (`kind == "Unknown"`), with a separate count of those that address the chair and so are probably speeches whose speaker label was lost.
 
 ## Resuming and cost control
 

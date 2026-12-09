@@ -11,10 +11,11 @@ from fake_corpus import build
 
 
 def _cfg(tmp_path):
-    cr, bio = build(tmp_path)
+    cr, bio, vv = build(tmp_path)
     cfg = copy.deepcopy(load_config())
     cfg["paths"]["cr_dir"] = cr
     cfg["paths"]["bioguide"] = bio
+    cfg["paths"]["voteview_members"] = vv
     return cfg
 
 
@@ -40,14 +41,19 @@ def test_window_filters_and_attribution(tmp_path):
     df, diag = load_speeches(cfg, "2021-01-03", "2023-01-03", 117)
     assert set(df["date"]) == {"2021-03-02", "2021-06-15", "2022-12-15"}  # Jan 1 2021 and 2023 dates excluded
     assert diag["files_extension_of_remarks"] == 3
-    assert diag["speech_items_no_bioguide"] == 3 * 8  # presiding officer turns
-    assert diag["unknown_items"] == 3 * 8
+    n_members = 9
+    assert diag["speech_items_no_bioguide"] == 3 * n_members  # presiding officer turns
+    assert diag["unknown_items"] == 3 * n_members
+    assert diag["party_source_voteview"] + diag["party_source_override"] == len(df)
     assert not df["text"].str.startswith(("Mr. ", "Ms. ", "Mrs. ")).any() or df["text"].str.startswith("Mr. President").all()
     sin = df[df.bioguide_id == "S001191"].set_index("date")
     assert sin.loc["2021-03-02", "party"] == "Democratic"
     assert sin.loc["2022-12-15", "party"] == "Independent"
     assert (sin["caucus"] == "Democratic").all()
     assert (df[df.bioguide_id == "S000033"]["caucus"] == "Democratic").all()
+    # Manchin: Independent today, Democratic in the 117th (Voteview), never an "Independent" stratum
+    assert (df[df.bioguide_id == "M001183"]["party"] == "Democratic").all()
+    assert set(df["caucus"]) == {"Democratic", "Republican"}
 
 
 def test_sentences_ids_and_spans(tmp_path):
