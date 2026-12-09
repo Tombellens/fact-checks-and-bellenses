@@ -1,0 +1,92 @@
+"""Pydantic schemas for every model output. Each is also sent as the JSON schema in output_config.format."""
+from __future__ import annotations
+
+import copy
+from typing import Any, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# ---------------------------------------------------------------- extraction
+class Selection(_Strict):
+    contains_verifiable_content: bool
+    verifiable_portion: Optional[str]
+    rejection_category: Optional[Literal[
+        "opinion_or_value_judgment", "prediction_promise_or_intention", "hypothetical_or_conditional",
+        "rhetorical_question_or_exhortation", "ceremonial_or_procedural", "private_or_unknowable",
+        "too_vague", "other",
+    ]]
+    reason: str
+
+
+class Ambiguity(_Strict):
+    type: Literal["referential", "temporal", "scope_or_measure", "structural", "speaker_reference", "other"]
+    description: str
+    resolvable_from_context: bool
+    resolution: Optional[str]
+
+
+class Disambiguation(_Strict):
+    ambiguities: list[Ambiguity]
+    decision: Literal["keep", "drop"]
+    disambiguated_sentence: Optional[str]
+    reason: str
+
+
+ClaimType = Literal["statistical", "voting_record", "legislative_content", "historical_event", "causal", "other"]
+
+
+class Claim(_Strict):
+    claim: str
+    claim_type: ClaimType
+    attribution: Literal["speaker_asserts", "reported_speech"]
+    time_reference: Optional[str]
+    source_span: str
+
+
+class Decomposition(_Strict):
+    claims: list[Claim]
+
+
+# ---------------------------------------------------------------- helpers
+_DROP_KEYS = {"title", "default", "description"}
+
+
+def api_schema(model: type[BaseModel]) -> dict[str, Any]:
+    """JSON schema for output_config.format: no titles/defaults, additionalProperties false everywhere."""
+    schema = copy.deepcopy(model.model_json_schema())
+
+    def clean(node: Any) -> Any:
+        if isinstance(node, dict):
+            node = {k: clean(v) for k, v in node.items() if k not in _DROP_KEYS or not isinstance(v, (str, int, float, type(None)))}
+            if node.get("type") == "object" or "properties" in node:
+                node["additionalProperties"] = False
+                node.setdefault("required", list(node.get("properties", {}).keys()))
+            return node
+        if isinstance(node, list):
+            return [clean(x) for x in node]
+        return node
+
+    return clean(schema)
+
+
+def validate_check(model: type[BaseModel], obj: BaseModel) -> list[str]:
+    """Consistency checks the JSON schema cannot express. Returns a list of problems (empty if fine)."""
+    problems = []
+    if isinstance(obj, Selection):
+        if obj.contains_verifiable_content and not obj.verifiable_portion:
+            problems.append("verifiable but verifiable_portion is empty")
+        if not obj.contains_verifiable_content and obj.rejection_category is None:
+            problems.append("rejected but rejection_category is null")
+    if isinstance(obj, Disambiguation):
+        if obj.decision == "keep" and not obj.disambiguated_sentence:
+            problems.append("keep but disambiguated_sentence is empty")
+    if isinstance(obj, Decomposition):
+        for c in obj.claims:
+            if not c.claim.strip():
+                problems.append("empty claim text")
+    return problems

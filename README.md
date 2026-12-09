@@ -27,11 +27,11 @@ All settings live in `config.yaml`: paths, Congress, sampling, models, prices, b
 | # | Script | API cost | Output |
 |---|---|---|---|
 | 1 | `scripts/01_build_corpus.py` | none | speeches, stratified sample, sentences, corpus diagnostics |
-| 2 | extraction (Claimify: selection, disambiguation, decomposition) | Haiku, Batch API | `outputs/claims.parquet`, `outputs/rejected_sentences.parquet` |
+| 2 | `scripts/02_extract.py` (Claimify: selection, disambiguation, decomposition) | Haiku, Batch API | `outputs/claims.parquet`, `outputs/rejected_sentences.parquet` |
 | 3 | agents: web, knowledge base, memory-only | Sonnet | `outputs/verdicts.parquet` |
 | 4 | reports and exports | none | `cost_report.md`, `coding_sample.csv`, agreement summary |
 
-Stages 2–4 are not built yet.
+Stages 3–4 are not built yet.
 
 ### Stage 1: corpus and sample
 
@@ -50,6 +50,22 @@ Corpus rules, all set in `config.yaml`:
 - **Procedural sentences** (unanimous consent requests, yielding time, quorum calls and so on; rules in `src/fcb/procedural.py`) are flagged and kept out of extraction. They will appear in `rejected_sentences` with stage `procedural`.
 - **Sampling:** stratified by chamber × caucus, with a fixed seed. Eligible speeches have 150–1,500 substantive words and at most one speech per member.
 - **Diagnostics:** `outputs/corpus_diagnostics_c117.json` counts what was excluded. That includes items the parser left without a speaker (`kind == "Unknown"`), with a separate count of those that address the chair and so are probably speeches whose speaker label was lost.
+
+### Stage 2: claim extraction
+
+```bash
+.venv/bin/python scripts/02_extract.py --speeches 5 --dry-run   # cost estimate only
+.venv/bin/python scripts/02_extract.py --speeches 5             # test on 5 speeches -> outputs/*_test5.*
+.venv/bin/python scripts/02_extract.py                          # whole sample
+```
+
+- **Three prompts, one per Claimify stage,** in `prompts/` (`selection_v1`, `disambiguation_v1`, `decomposition_v1`). Each stage runs as one Message Batch on sentences that passed the previous stage. To change a prompt, copy it to a new version (`selection_v2.md`) and set it in `config.yaml`, so old results stay cached under the old version.
+- **Model input:** the full speech with sentence IDs, the date, chamber, speaker name, state and district, and the Record section title. The speaker's party is not shown, so claims don't carry party labels to the agents.
+- **Outputs:**
+  - `claims.parquet`: `claim_id` = `{sentence_id}-cNN`, with claim type, attribution (speaker asserts or reported speech), time reference, the source span in the original sentence, and every intermediate rewrite.
+  - `rejected_sentences.parquet`: every sentence that did not produce a claim, with the stage (`procedural`, `selection`, `disambiguation`, `decomposition`), category and reason.
+  - `inspect_claims.csv` and `inspect_rejected.csv`: short versions for reading.
+- **Failures:** each output is validated against a pydantic schema (`src/fcb/schemas.py`) and consistency checks. A failure is retried once, then recorded as `failed` with the error.
 
 ## Resuming and cost control
 

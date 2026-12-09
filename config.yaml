@@ -41,6 +41,21 @@ models:
   extraction: claude-haiku-5-5
   agent: claude-sonnet-5-5
 
+extraction:
+  prompts:                    # prompt file names in prompts/ (the name is the prompt version)
+    selection: selection_v1
+    disambiguation: disambiguation_v1
+    decomposition: decomposition_v1
+  effort:                     # Haiku 5.5 thinks adaptively; effort sets how much (low | medium | high)
+    selection: low
+    disambiguation: medium
+    decomposition: medium
+  max_tokens:                 # includes thinking tokens
+    selection: 4000
+    disambiguation: 6000
+    decomposition: 6000
+  poll_seconds: 60
+
 # USD per million tokens. Update here when prices change.
 # Cache writes: 5-minute TTL = 1.25x input, 1-hour TTL = 2x input.
 prices:
