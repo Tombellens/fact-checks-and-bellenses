@@ -31,7 +31,7 @@ def outcome(cfg, speeches, sents, version):
     res = {}
     for r in rejected.itertuples():
         res[r.sentence_id] = (f"rejected: {r.stage}/{r.category}", str(r.reason))
-    for sid, g in claims.groupby("sentence_id"):
+    for sid, g in (claims.groupby("sentence_id") if len(claims) else []):
         res[sid] = (f"{len(g)} claims", "\n".join(f"[{t}] {x}" for t, x in zip(g.claim_type, g.claim)))
     return res
 
