@@ -84,7 +84,7 @@ def main() -> None:
     claims.to_parquet(out / f"claims{suffix}.parquet", index=False)
     rejected.to_parquet(out / f"rejected_sentences{suffix}.parquet", index=False)
     if len(claims):
-        claims[["claim_id", "claim_type", "attribution", "duplicate_of", "claim", "sentence"]].to_csv(out / f"inspect_claims{suffix}.csv", index=False)
+        claims[["claim_id", "claim_type", "attribution", "duplicate_of", "flag_future_year", "claim", "sentence"]].to_csv(out / f"inspect_claims{suffix}.csv", index=False)
     if len(rejected):
         rejected[["sentence_id", "stage", "category", "reason", "sentence"]].to_csv(out / f"inspect_rejected{suffix}.csv", index=False)
 
@@ -94,6 +94,11 @@ def main() -> None:
               f"-> {claims['duplicate_of'].isna().sum()} unique claims go to the agents")
     print(f"\nClaims: {len(claims)} from {claims['sentence_id'].nunique() if len(claims) else 0} sentences "
           f"({len(claims) / max(n_in, 1):.2f} claims per non-procedural sentence)")
+    if len(claims) and claims["flag_future_year"].any():
+        print(f"Claims with a year after the speech date (extraction error, not sent to agents): "
+              f"{int(claims['flag_future_year'].sum())}")
+        for c in claims.loc[claims["flag_future_year"], "claim"].head(5):
+            print(f"  - {c}")
     if len(rejected):
         print("Rejected sentences by stage:\n" + rejected.groupby(["stage", "category"]).size().to_string())
     if len(claims):

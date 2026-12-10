@@ -156,3 +156,9 @@ def test_changed_request_is_rerun_unchanged_is_not(tmp_path):
     items = build_items("selection", cfg, speeches2, sents, None)
     run_stage("selection", client, cfg, items, poll_seconds=0)
     assert fake.created > n                          # context changed: re-run, not reused
+
+
+def test_future_years():
+    from fcb.extraction import future_years
+    assert future_years("Between early 2020 and 2026-02-26, the economy fell.", "2021-02-26") == [2026]
+    assert future_years("As of 2021-02-26, 500,000 had died; in 1950 the DPA passed.", "2021-02-26") == []

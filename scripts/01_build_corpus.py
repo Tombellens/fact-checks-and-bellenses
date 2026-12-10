@@ -79,15 +79,14 @@ def main() -> None:
         "sample_sentences_procedural": int(sents["procedural_rule"].notna().sum()) if len(sents) else 0,
         "sampling": cfg["sampling"],
     })
-    with open(cfg["paths"]["outputs"] / f"corpus_diagnostics_c{congress}.json", "w") as fh:
-        json.dump(diag, fh, indent=2, default=str)
-
     rb = speeches.dropna(subset=["related_bills_raw"])
     diag["speeches_with_related_bills"] = int(len(rb))
     diag["sample_with_related_bills"] = int(sample["related_bills"].notna().sum())
     print("\nrelated_bills, raw and formatted (check the formatter):")
     for r in rb.drop_duplicates("doc_id").head(3).itertuples():
         print(f"  {r.related_bills_raw[:200]}\n    -> {r.related_bills}")
+    with open(cfg["paths"]["outputs"] / f"corpus_diagnostics_c{congress}.json", "w") as fh:
+        json.dump(diag, fh, indent=2, default=str)
 
     print("\nSampling table:")
     print(table.to_string(index=False))

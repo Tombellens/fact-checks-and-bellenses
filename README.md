@@ -59,9 +59,9 @@ Corpus rules, all set in `config.yaml`:
 .venv/bin/python scripts/02_extract.py                          # whole sample
 ```
 
-- **Three prompts, one per Claimify stage,** in `prompts/`. The current set is `selection_v3`, `disambiguation_v3` and `decomposition_v3`; v1 and v2 are kept for comparison. Each stage runs as one Message Batch on sentences that passed the previous stage. To change a prompt, copy it to a new version (`selection_v4.md`) and set it in `config.yaml`, so old results stay cached under the old version.
+- **Three prompts, one per Claimify stage,** in `prompts/`. The current set is `selection_v4`, `disambiguation_v4` and `decomposition_v4`; earlier versions are kept for comparison. Each stage runs as one Message Batch on sentences that passed the previous stage. To change a prompt, copy it to a new version (`selection_v5.md`) and set it in `config.yaml`, so old results stay cached under the old version.
 - **Deduplication within each speech** (`dedup_v1`): one call per speech with two or more claims groups claims that repeat the same checkable fact. Duplicates stay in `claims.parquet`, with `duplicate_of` pointing to the kept claim. Only claims with an empty `duplicate_of` go to the agents.
-- **Comparing prompt versions** uses cached results only, at no cost: `scripts/compare_prompt_versions.py --a v2 --b v3 --speeches 5` writes `outputs/compare_v2_v3_test5.csv`.
+- **Comparing prompt versions** uses cached results only, at no cost: `scripts/compare_prompt_versions.py --a v3 --b v4 --speeches 5` writes `outputs/compare_v3_v4_test5.csv`.
 - **Model input:** the full speech with sentence IDs, the date, chamber, speaker name, state and district, the Record section title, and the bills GPO linked to the section (`related_bills`). The speaker's party is not shown, so claims don't carry party labels to the agents.
 - **Outputs:**
   - `claims.parquet`: `claim_id` = `{sentence_id}-cNN`, with claim type, attribution (speaker asserts or reported speech), time reference, the source span in the original sentence, and every intermediate rewrite.
@@ -73,6 +73,7 @@ Corpus rules, all set in `config.yaml`:
 
 - Every paid result is cached on disk under `cache/{stage}/{prompt version}/{model}/`. Rerunning a stage skips finished work and pays nothing for it. A new prompt version or model gets new cache keys, so old results stay comparable.
 - Each cached result also stores a hash of the exact request (prompt, speech context, task, effort, max_tokens, schema). If anything in the request changes, for example after rebuilding the corpus, that item is sent again rather than reusing a stale answer.
+- Claims containing a year after the speech date are flagged (`flag_future_year`) and not sent to the agents.
 - Every paid call is logged to `logs/calls.jsonl`: timestamp, stage, model, prompt version, token counts including cache tokens, searches, cost in USD, and claim or sentence ID.
 - Scripts that spend money print an estimate first. They refuse a run above $50, unless you pass `--i-approved`, and any run that would take total spend past the $200 cap.
 

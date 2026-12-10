@@ -45,9 +45,9 @@ models:
 
 extraction:
   prompts:                    # prompt file names in prompts/ (the name is the prompt version)
-    selection: selection_v3
-    disambiguation: disambiguation_v3
-    decomposition: decomposition_v3
+    selection: selection_v4
+    disambiguation: disambiguation_v4
+    decomposition: decomposition_v4
     deduplication: dedup_v1   # within one speech; one call per speech with 2+ claims
   effort:                     # Haiku 5.5 thinks adaptively; effort sets how much (low | medium | high)
     selection: low

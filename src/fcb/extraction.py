@@ -8,6 +8,8 @@ party labels into the fact-checking agents unless the speech itself mentions par
 """
 from __future__ import annotations
 
+import re
+
 from typing import Any
 
 import pandas as pd
@@ -96,6 +98,16 @@ def run_stage(stage: str, client: Any, cfg: dict[str, Any], items: list[Item], p
     return runner.run(items) if items else {}
 
 
+_YEAR = re.compile(r"\b(19\d\d|20\d\d)\b")
+
+
+def future_years(claim: str, speech_date: str) -> list[int]:
+    """Years in a claim that lie after the speech year: always an extraction error (the model's own
+    'now' leaking in), since a claim is about the world as of the speech."""
+    y = int(str(speech_date)[:4])
+    return sorted({int(x) for x in _YEAR.findall(claim) if int(x) > y})
+
+
 def assemble(cfg: dict[str, Any], speeches: pd.DataFrame, sents: pd.DataFrame,
              results: dict[str, dict[str, dict]]) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Build claims and rejected-sentence tables from the three stages' cached results."""
@@ -158,6 +170,7 @@ def assemble(cfg: dict[str, Any], speeches: pd.DataFrame, sents: pd.DataFrame,
                 "prompt_selection": prompts["selection"], "prompt_disambiguation": prompts["disambiguation"],
                 "prompt_decomposition": prompts["decomposition"],
                 "prompt_shas": f"{sel['prompt_sha']}/{dis['prompt_sha']}/{dec['prompt_sha']}",
+                "flag_future_year": bool(future_years(c["claim"], m["date"])),
             })
     return pd.DataFrame(claims), pd.DataFrame(rejected)
 

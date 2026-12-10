@@ -45,6 +45,8 @@ def claim_task(c: dict[str, Any]) -> str:
 def checkable_claims(claims: pd.DataFrame) -> pd.DataFrame:
     if "duplicate_of" in claims:
         claims = claims[claims["duplicate_of"].isna()]
+    if "flag_future_year" in claims:      # a year after the speech date: an extraction error, not checked
+        claims = claims[~claims["flag_future_year"].fillna(False).astype(bool)]
     return claims.reset_index(drop=True)
 
 
