@@ -66,7 +66,7 @@ def main():
     df.to_csv(out, index=False)
 
     def n_claims(col):
-        return int(df[col].str.extract(r"^(\d+) claims")[0].fillna(0).astype(int).sum())
+        return int(df[col].str.extract(r"^(\d+) claims")[0].astype(float).fillna(0).sum())
 
     for v in (args.a, args.b):
         oc = df[f"{v}_outcome"]

@@ -59,7 +59,9 @@ Corpus rules, all set in `config.yaml`:
 .venv/bin/python scripts/02_extract.py                          # whole sample
 ```
 
-- **Three prompts, one per Claimify stage,** in `prompts/` (`selection_v1`, `disambiguation_v1`, `decomposition_v1`). Each stage runs as one Message Batch on sentences that passed the previous stage. To change a prompt, copy it to a new version (`selection_v2.md`) and set it in `config.yaml`, so old results stay cached under the old version.
+- **Three prompts, one per Claimify stage,** in `prompts/`. The current set is `selection_v2`, `disambiguation_v2` and `decomposition_v2`; v1 is kept for comparison. Each stage runs as one Message Batch on sentences that passed the previous stage. To change a prompt, copy it to a new version (`selection_v3.md`) and set it in `config.yaml`, so old results stay cached under the old version.
+- **Deduplication within each speech** (`dedup_v1`): one call per speech with two or more claims groups claims that repeat the same checkable fact. Duplicates stay in `claims.parquet`, with `duplicate_of` pointing to the kept claim. Only claims with an empty `duplicate_of` go to the agents.
+- **Comparing prompt versions** uses cached results only, at no cost: `scripts/compare_prompt_versions.py --a v1 --b v2 --speeches 5` writes `outputs/compare_v1_v2_test5.csv`.
 - **Model input:** the full speech with sentence IDs, the date, chamber, speaker name, state and district, and the Record section title. The speaker's party is not shown, so claims don't carry party labels to the agents.
 - **Outputs:**
   - `claims.parquet`: `claim_id` = `{sentence_id}-cNN`, with claim type, attribution (speaker asserts or reported speech), time reference, the source span in the original sentence, and every intermediate rewrite.
