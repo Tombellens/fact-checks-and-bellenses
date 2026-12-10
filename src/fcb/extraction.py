@@ -44,6 +44,7 @@ def speech_context(sp: dict[str, Any], sents: pd.DataFrame) -> str:
         f"Speaker: {speaker_label(sp)}\n"
         f"Speaker label in the Congressional Record: {sp['speaker_raw']}\n"
         f"Congressional Record section title: {sp.get('doc_title') or 'unknown'}\n"
+        f"Bills linked to this section by the Government Publishing Office: {sp.get('related_bills') or 'none listed'}\n"
         "</speech_metadata>\n\n"
         "<speech>\n" + "\n".join(lines) + "\n</speech>"
     )

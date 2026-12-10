@@ -91,3 +91,12 @@ def test_sample_is_deterministic(tmp_path):
     b, _ = stratified_sample(df, scfg)
     assert list(a.speech_id) == list(b.speech_id) and len(a) == 20
     assert set(t["sampled"]) == {5}
+
+
+def test_format_related_bills():
+    from fcb.corpus import format_related_bills
+    assert format_related_bills([{"congress": "117", "type": "HR", "number": "1319"},
+                                 {"congress": "117", "type": "sjres", "number": "7"}]) == \
+        "H.R. 1319 (117th Congress); S.J.Res. 7 (117th Congress)"
+    assert format_related_bills(None) is None and format_related_bills([]) is None
+    assert format_related_bills(["H.R. 5"]) == "H.R. 5"   # unknown shape: kept as text

@@ -31,6 +31,36 @@ _LABEL_RX = re.compile(
 _CHAIR_RX = re.compile(r"\b(?:Mr\.|Madam|Mrs\.|Ms\.) (?:President|Speaker|Chair(?:man|woman)?)\b")
 
 
+_BILL_TYPES = {
+    "hr": "H.R.", "s": "S.", "hres": "H.Res.", "sres": "S.Res.", "hjres": "H.J.Res.", "sjres": "S.J.Res.",
+    "hconres": "H.Con.Res.", "sconres": "S.Con.Res.",
+}
+
+
+def format_related_bills(rb: Any) -> str | None:
+    """'H.R. 1319 (117th Congress); S. 937 (117th Congress)' from the parser's related_bills field.
+
+    Accepts lists of dicts ({congress, type, number}, with some key variants) or of strings.
+    Unknown shapes fall back to their string form, so nothing is silently lost.
+    """
+    if not rb:
+        return None
+    items = rb if isinstance(rb, list) else [rb]
+    out = []
+    for x in items:
+        if isinstance(x, dict):
+            t = str(x.get("type") or x.get("bill_type") or "").lower().replace(".", "").replace(" ", "")
+            n = x.get("number") or x.get("bill_number")
+            c = x.get("congress")
+            if t and n:
+                label = f"{_BILL_TYPES.get(t, t.upper())} {n}"
+                out.append(f"{label} ({c}th Congress)" if c else label)
+                continue
+        out.append(str(x)[:80])
+    seen = list(dict.fromkeys(out))
+    return "; ".join(seen[:10]) or None
+
+
 def _is_none(v: Any) -> bool:
     return v is None or str(v).strip() in ("", "None", "none", "nan", "Unknown")
 
@@ -196,6 +226,8 @@ def load_speeches(cfg: dict[str, Any], start: str, end: str, congress: int) -> t
                 "congress": congress,
                 "chamber": h.get("chamber"),
                 "doc_title": doc.get("doc_title"),
+                "related_bills": format_related_bills(doc.get("related_bills")),
+                "related_bills_raw": json.dumps(doc.get("related_bills"))[:500] if doc.get("related_bills") else None,
                 "speaker_raw": speaker,
                 "bioguide_id": str(bid),
                 **m,

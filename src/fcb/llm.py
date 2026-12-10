@@ -82,6 +82,11 @@ class Item:
     meta: dict[str, Any] = field(default_factory=dict)  # copied into the log (e.g. speech_id)
 
 
+def request_sha(params: dict[str, Any]) -> str:
+    """Hash of everything sent to the model: prompt, context, task, model, effort, max_tokens, schema."""
+    return hashlib.sha256(json.dumps(params, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+
 def custom_id(input_id: str) -> str:
     """Batch custom_ids must be <= 64 chars of [A-Za-z0-9_-]; sentence IDs can be longer."""
     return "i" + hashlib.sha1(input_id.encode()).hexdigest()[:40]
@@ -103,10 +108,13 @@ class BatchRunner:
         self.cache = ResultCache(cfg["paths"]["cache"])
         self.state_path = Path(cfg["paths"]["cache"]) / "_batches" / stage / prompt.name / model / "pending.json"
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {"batches": [], "attempts": {}}
+        self.sha: dict[str, str] = {}
+        self._sub_sha: str | None = None   # hash of the request a result being handled was produced by
 
     # -------------------------------------------------------------- public
     def run(self, items: list[Item]) -> dict[str, dict[str, Any]]:
         by_id = {it.input_id: it for it in items}
+        self.sha = {it.input_id: request_sha(it.params) for it in items}
         self._collect_pending(by_id, wait=True)
         while True:
             todo = [it for it in items if not self._cached(it.input_id)]
@@ -118,7 +126,20 @@ class BatchRunner:
 
     # -------------------------------------------------------------- internals
     def _cached(self, input_id: str) -> bool:
-        return self.cache.has(self.stage, self.prompt.name, self.model, input_id)
+        """Finished only if the cached result was produced by exactly this request.
+
+        Results from before request hashing (no request_sha) count as finished, so old work
+        is not paid for again; any change to the input, effort or max_tokens since then is a miss.
+        """
+        r = self.cache.get(self.stage, self.prompt.name, self.model, input_id)
+        if r is None:
+            return False
+        stored = r.get("request_sha")
+        return stored is None or stored == self.sha.get(input_id, stored)
+
+    def _akey(self, input_id: str) -> str:
+        """Attempts are counted per request version, so a changed request starts at zero."""
+        return f"{input_id}|{self.sha.get(input_id, '')}"
 
     def _save_state(self) -> None:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -129,9 +150,11 @@ class BatchRunner:
     def _submit(self, todo: list[Item]) -> None:
         requests = [{"custom_id": custom_id(it.input_id), "params": it.params} for it in todo]
         batch = self.client.messages.batches.create(requests=requests)
-        self.state["batches"].append({"id": batch.id, "items": {custom_id(it.input_id): it.input_id for it in todo}})
+        self.state["batches"].append({"id": batch.id, "items": {custom_id(it.input_id): it.input_id for it in todo},
+                                      "shas": {it.input_id: self.sha.get(it.input_id) for it in todo}})
         for it in todo:
-            self.state["attempts"][it.input_id] = self.state["attempts"].get(it.input_id, 0) + 1
+            k = self._akey(it.input_id)
+            self.state["attempts"][k] = self.state["attempts"].get(k, 0) + 1
         self._save_state()
         self.log(f"[{self.stage}] submitted batch {batch.id} with {len(todo)} requests")
 
@@ -153,9 +176,11 @@ class BatchRunner:
                 if iid is None:
                     continue
                 seen.add(res.custom_id)
+                self._sub_sha = entry.get("shas", {}).get(iid)
                 self._handle(iid, res, by_id.get(iid), entry["id"])
             for cid, iid in entry["items"].items():  # results missing entirely: count as a failed attempt
                 if cid not in seen:
+                    self._sub_sha = entry.get("shas", {}).get(iid)
                     self._fail(iid, "no result returned", by_id.get(iid), entry["id"], usage=None)
             self.state["batches"].remove(entry)
             self._save_state()
@@ -182,17 +207,17 @@ class BatchRunner:
             "status": "ok", "output": parsed.model_dump(), "model_id": msg.model,
             "prompt_version": self.prompt.name, "prompt_sha": self.prompt.sha,
             "usage": usage, "cost_usd": cost, "batch_id": batch_id,
-            "attempts": self.state["attempts"].get(iid, 1),
+            "attempts": self.state["attempts"].get(self._akey(iid), 1), "request_sha": self._sub_sha,
         })
 
     def _fail(self, iid: str, error: str, item: Item | None, batch_id: str, usage: dict | None, msg: Any = None) -> None:
         cost = self._log(iid, item, batch_id, usage, getattr(msg, "model", self.model), "failed", error) if usage else 0.0
-        if self.state["attempts"].get(iid, 1) >= self.max_attempts:
+        if self.state["attempts"].get(self._akey(iid), 1) >= self.max_attempts:
             self.cache.put(self.stage, self.prompt.name, self.model, iid, {
                 "status": "failed", "error": error, "raw_text": response_text(msg) if msg else None,
                 "model_id": getattr(msg, "model", self.model), "prompt_version": self.prompt.name,
                 "prompt_sha": self.prompt.sha, "usage": usage, "cost_usd": cost, "batch_id": batch_id,
-                "attempts": self.state["attempts"].get(iid, 1),
+                "attempts": self.state["attempts"].get(self._akey(iid), 1), "request_sha": self._sub_sha,
             })
             self.log(f"[{self.stage}] {iid}: failed after {self.max_attempts} attempts ({error})")
         else:

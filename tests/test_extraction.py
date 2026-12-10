@@ -142,3 +142,17 @@ def test_dedup_links_duplicates_and_ignores_unknown_refs(tmp_path):
     changed = claims.copy()
     changed.loc[0, "claim"] = "Different text."
     assert build_dedup_items(cfg, speeches, sents, changed)[0].input_id != items[0].input_id
+
+
+def test_changed_request_is_rerun_unchanged_is_not(tmp_path):
+    cfg, speeches, sents = _setup(tmp_path)
+    fake = FakeBatches()
+    client = NS(messages=NS(batches=fake))
+    _run_all(cfg, speeches, sents, client)
+    n = fake.created
+    _run_all(cfg, speeches, sents, client)
+    assert fake.created == n                         # identical requests: all cached
+    speeches2 = speeches.assign(doc_title="A different section title")
+    items = build_items("selection", cfg, speeches2, sents, None)
+    run_stage("selection", client, cfg, items, poll_seconds=0)
+    assert fake.created > n                          # context changed: re-run, not reused
