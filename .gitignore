@@ -5,6 +5,8 @@ __pycache__/
 data/
 logs/
 cache/
-outputs/*.parquet
+# Run outputs are produced on the workstation and copied back for review; never commit them.
+outputs/*
+!outputs/.gitkeep
 .env
 corpus_report.txt
