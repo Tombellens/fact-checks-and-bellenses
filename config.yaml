@@ -75,6 +75,15 @@ budget:
   session_cap_usd: 200
   ask_above_usd: 50          # scripts refuse runs estimated above this unless --i-approved is passed
 
+agent_settings:
+  prompts:                    # shared instructions + one evidence-source section per agent
+    base: agent_base_v1
+    memory: agent_memory_v1
+    web: agent_web_v1
+    kb: agent_kb_v1
+  effort: medium              # same for every agent and model, for comparability
+  max_tokens: 16000           # includes thinking tokens
+
 web_agent:
   search_backend: exa         # exa | brave
   max_searches_per_claim: 3

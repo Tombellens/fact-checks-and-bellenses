@@ -75,3 +75,16 @@ Corpus rules, all set in `config.yaml`:
 - Each cached result also stores a hash of the exact request (prompt, speech context, task, effort, max_tokens, schema). If anything in the request changes, for example after rebuilding the corpus, that item is sent again rather than reusing a stale answer.
 - Every paid call is logged to `logs/calls.jsonl`: timestamp, stage, model, prompt version, token counts including cache tokens, searches, cost in USD, and claim or sentence ID.
 - Scripts that spend money print an estimate first. They refuse a run above $50, unless you pass `--i-approved`, and any run that would take total spend past the $200 cap.
+
+## Stage 3: fact-checking agents (in progress)
+
+All agents share one instruction file (`prompts/agent_base_v1.md`) plus a short section on their evidence source (`agent_memory_v1.md`, ...), one input format (claim, type, period, attribution, speech date, chamber, original sentence; no party) and one output schema: `verdict` (true / false / insufficient_evidence), a `misleading` flag with reason (only for true claims), `evidence` (source, title, date, quote) and a 2–4 sentence `motivation`. Only canonical claims (empty `duplicate_of`) are checked. Each agent runs once per model in `models.agents` (Sonnet 5.5 and Haiku 5.5).
+
+Built so far: the memory-only agent, on the Batch API.
+
+```bash
+.venv/bin/python scripts/03_agents.py --agent memory --claims outputs/claims_test5.parquet --dry-run
+.venv/bin/python scripts/03_agents.py --agent memory --claims outputs/claims_test5.parquet
+```
+
+Writes `outputs/verdicts{suffix}.parquet`, one row per claim × agent × model, with tokens and cost.

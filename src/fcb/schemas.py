@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
@@ -62,6 +63,22 @@ class Deduplication(_Strict):
     groups: list[DuplicateGroup]
 
 
+# ---------------------------------------------------------------- fact-checking agents (shared by all three)
+class Evidence(_Strict):
+    source: str                       # URL (web), document ID (knowledge base), or "model knowledge" (memory)
+    title: Optional[str]
+    publication_date: Optional[str]   # YYYY-MM-DD, or YYYY-MM / YYYY if that is all that is known
+    quote: str                        # the exact passage relied on (memory agent: the recalled fact, in its own words)
+
+
+class Verdict(_Strict):
+    verdict: Literal["true", "false", "insufficient_evidence"]
+    misleading: bool                  # true but misleading (cherry-picked, missing context, wrong baseline)
+    misleading_reason: Optional[str]
+    evidence: list[Evidence]
+    motivation: str                   # 2-4 sentences
+
+
 # ---------------------------------------------------------------- helpers
 _DROP_KEYS = {"title", "default", "description"}
 
@@ -101,6 +118,16 @@ def validate_check(model: type[BaseModel], obj: BaseModel) -> list[str]:
             problems.append("a claim appears in more than one place")
         if any(not g.duplicates for g in obj.groups):
             problems.append("group without duplicates")
+    if isinstance(obj, Verdict):
+        if obj.misleading and not obj.misleading_reason:
+            problems.append("misleading but misleading_reason is empty")
+        if obj.misleading and obj.verdict != "true":
+            problems.append("misleading flag is only for claims judged true")
+        if obj.verdict != "insufficient_evidence" and not obj.evidence:
+            problems.append("true/false verdict without evidence")
+        n = len([x for x in re.split(r"(?<=[.!?])\s+", obj.motivation.strip()) if x])
+        if not 1 <= n <= 6:
+            problems.append(f"motivation has {n} sentences (expected 2-4)")
     if isinstance(obj, Decomposition):
         for c in obj.claims:
             if not c.claim.strip():

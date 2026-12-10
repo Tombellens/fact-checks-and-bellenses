@@ -29,15 +29,22 @@ class Prompt:
     sha: str
 
     @classmethod
+    def combine(cls, *names: str, prompts_dir: Path | None = None) -> "Prompt":
+        """Several prompt files joined in order; the version is their names joined with '+'."""
+        parts = [cls.load(n, prompts_dir) for n in names]
+        text = "\n\n".join(p.text.rstrip() for p in parts) + "\n"
+        return cls(name="+".join(names), text=text, sha=hashlib.sha256(text.encode()).hexdigest()[:12])
+
+    @classmethod
     def load(cls, name: str, prompts_dir: Path | None = None) -> "Prompt":
         path = (prompts_dir or ROOT / "prompts") / f"{name}.md"
         text = path.read_text(encoding="utf-8")
         return cls(name=name, text=text, sha=hashlib.sha256(text.encode()).hexdigest()[:12])
 
 
-def build_params(*, model: str, prompt: Prompt, context: str, task: str, schema: type[BaseModel],
+def build_params(*, model: str, prompt: Prompt, context: str | None, task: str, schema: type[BaseModel],
                  max_tokens: int, effort: str | None) -> dict[str, Any]:
-    """System prompt and per-speech context are cached; only the task block varies per item."""
+    """System prompt and (if given) a shared context block are cached; the task block varies per item."""
     output_config: dict[str, Any] = {"format": {"type": "json_schema", "schema": api_schema(schema)}}
     if effort:
         output_config["effort"] = effort
@@ -47,10 +54,8 @@ def build_params(*, model: str, prompt: Prompt, context: str, task: str, schema:
         "system": [{"type": "text", "text": prompt.text, "cache_control": CACHE_1H}],
         "messages": [{
             "role": "user",
-            "content": [
-                {"type": "text", "text": context, "cache_control": CACHE_1H},
-                {"type": "text", "text": task},
-            ],
+            "content": ([{"type": "text", "text": context, "cache_control": CACHE_1H}] if context else [])
+                       + [{"type": "text", "text": task}],
         }],
         "output_config": output_config,
     }
