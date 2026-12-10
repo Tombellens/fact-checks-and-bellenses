@@ -8,7 +8,8 @@ import pandas as pd
 
 from fcb.config import load_config
 from fcb.costs import total_spend
-from fcb.extraction import STAGES, assemble, build_items, run_stage, speaker_label
+from fcb.extraction import (STAGES, apply_dedup, assemble, build_dedup_items, build_items, run_dedup,
+                            run_stage, speaker_label)
 from fcb.schemas import Decomposition, Disambiguation, Selection, api_schema
 
 
@@ -31,7 +32,8 @@ class FakeBatches:
     def results(self, bid):
         for req in self.batches[bid]:
             task = req["params"]["messages"][0]["content"][1]["text"]
-            sid = re.search(r"\[(s\d+)\]", task).group(1)
+            m = re.search(r"\[(s\d+)\]", task)
+            sid = m.group(1) if m else "dedup"
             n = self.calls[(sid, req["params"]["output_config"]["format"]["schema"]["required"][0])] = \
                 self.calls.get((sid, req["params"]["output_config"]["format"]["schema"]["required"][0]), 0) + 1
             text = self._answer(task, req["params"])
@@ -51,6 +53,8 @@ class FakeBatches:
             ok = bool(re.search(r"\d", sentence.split("\n\n")[0]))
             return json.dumps({"contains_verifiable_content": ok, "verifiable_portion": sentence if ok else None,
                                "rejection_category": None if ok else "opinion_or_value_judgment", "reason": "test"})
+        if req == ["groups"]:
+            return json.dumps({"groups": [{"keep": "k1", "duplicates": ["k3", "k99"], "reason": "same fact"}]})
         if "decision" in req:
             keep = "insulin" not in task
             return json.dumps({"ambiguities": [] if keep else [{"type": "referential", "description": "x",
@@ -121,3 +125,20 @@ def test_pipeline_retry_failure_and_resume(tmp_path):
     before = fake.created
     _run_all(cfg, speeches, sents, client)
     assert fake.created == before and total_spend(cfg["paths"]["call_log"]) == spent
+
+
+def test_dedup_links_duplicates_and_ignores_unknown_refs(tmp_path):
+    cfg, speeches, sents = _setup(tmp_path)
+    client = NS(messages=NS(batches=FakeBatches()))
+    claims, _ = assemble(cfg, speeches, sents, _run_all(cfg, speeches, sents, client))
+    items = build_dedup_items(cfg, speeches, sents, claims)
+    assert len(items) == 1 and "[k4]" in items[0].params["messages"][0]["content"][1]["text"]
+    out = apply_dedup(claims, run_dedup(client, cfg, items, poll_seconds=0))
+    dup = dict(zip(out.claim_id, out.duplicate_of))
+    assert dup["SP1-s003-c00"] == "SP1-s001-c00"          # k3 -> k1
+    assert sum(v is not None for v in dup.values()) == 1   # k99 does not exist: ignored
+    assert set(out.dedup_status) == {"checked"}
+    # changed claims -> new cache key, so a stale grouping is never reused
+    changed = claims.copy()
+    changed.loc[0, "claim"] = "Different text."
+    assert build_dedup_items(cfg, speeches, sents, changed)[0].input_id != items[0].input_id

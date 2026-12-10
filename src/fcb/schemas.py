@@ -52,6 +52,16 @@ class Decomposition(_Strict):
     claims: list[Claim]
 
 
+class DuplicateGroup(_Strict):
+    keep: str
+    duplicates: list[str]
+    reason: str
+
+
+class Deduplication(_Strict):
+    groups: list[DuplicateGroup]
+
+
 # ---------------------------------------------------------------- helpers
 _DROP_KEYS = {"title", "default", "description"}
 
@@ -85,6 +95,12 @@ def validate_check(model: type[BaseModel], obj: BaseModel) -> list[str]:
     if isinstance(obj, Disambiguation):
         if obj.decision == "keep" and not obj.disambiguated_sentence:
             problems.append("keep but disambiguated_sentence is empty")
+    if isinstance(obj, Deduplication):
+        refs = [g.keep for g in obj.groups] + [d for g in obj.groups for d in g.duplicates]
+        if len(refs) != len(set(refs)):
+            problems.append("a claim appears in more than one place")
+        if any(not g.duplicates for g in obj.groups):
+            problems.append("group without duplicates")
     if isinstance(obj, Decomposition):
         for c in obj.claims:
             if not c.claim.strip():

@@ -13,7 +13,9 @@ from typing import Any
 import pandas as pd
 
 from .llm import BatchRunner, Item, Prompt, build_params
-from .schemas import Decomposition, Disambiguation, Selection
+import hashlib
+
+from .schemas import Decomposition, Deduplication, Disambiguation, Selection
 
 STAGES = ["selection", "disambiguation", "decomposition"]
 SCHEMAS = {"selection": Selection, "disambiguation": Disambiguation, "decomposition": Decomposition}
@@ -157,6 +159,89 @@ def assemble(cfg: dict[str, Any], speeches: pd.DataFrame, sents: pd.DataFrame,
                 "prompt_shas": f"{sel['prompt_sha']}/{dis['prompt_sha']}/{dec['prompt_sha']}",
             })
     return pd.DataFrame(claims), pd.DataFrame(rejected)
+
+
+def cached_results(cfg: dict[str, Any], prompts: dict[str, str], sents: pd.DataFrame) -> dict[str, dict[str, dict]]:
+    """Read finished results of the three sentence stages from the cache, for any prompt versions."""
+    from .cache import ResultCache
+
+    cache, model = ResultCache(cfg["paths"]["cache"]), cfg["models"]["extraction"]
+    out: dict[str, dict[str, dict]] = {}
+    for stage in STAGES:
+        out[stage] = {}
+        for sid in sents["sentence_id"]:
+            r = cache.get(stage, prompts[stage], model, sid)
+            if r is not None:
+                out[stage][sid] = r
+    return out
+
+
+# ---------------------------------------------------------------- deduplication (within a speech)
+def _dedup_refs(g: pd.DataFrame) -> dict[str, str]:
+    return {f"k{i + 1}": cid for i, cid in enumerate(g["claim_id"])}
+
+
+def _dedup_input_id(speech_id: str, g: pd.DataFrame) -> str:
+    """Includes a hash of the claims, so re-extracted claims never reuse a stale grouping."""
+    h = hashlib.sha1("\n".join(g["claim_id"] + "\t" + g["claim"]).encode()).hexdigest()[:10]
+    return f"{speech_id}-dedup-{h}"
+
+
+def build_dedup_items(cfg: dict[str, Any], speeches: pd.DataFrame, sents: pd.DataFrame,
+                      claims: pd.DataFrame) -> list[Item]:
+    ecfg = cfg["extraction"]
+    prompt = Prompt.load(ecfg["prompts"]["deduplication"])
+    sp_by_id = {r["speech_id"]: r for r in speeches.to_dict("records")}
+    items = []
+    for speech_id, g in claims.groupby("speech_id", sort=False):
+        if len(g) < 2:
+            continue
+        refs = _dedup_refs(g)
+        task = "Claims extracted from this speech:\n" + "\n".join(
+            f"[{k}] {c}" for k, c in zip(refs, g["claim"]))
+        ctx = speech_context(sp_by_id[speech_id], sents[sents.speech_id == speech_id])
+        params = build_params(model=cfg["models"]["extraction"], prompt=prompt, context=ctx, task=task,
+                              schema=Deduplication, max_tokens=ecfg["max_tokens"]["deduplication"],
+                              effort=ecfg["effort"].get("deduplication"))
+        items.append(Item(input_id=_dedup_input_id(speech_id, g), params=params, meta={"speech_id": speech_id}))
+    return items
+
+
+def run_dedup(client: Any, cfg: dict[str, Any], items: list[Item], poll_seconds: int) -> dict[str, dict]:
+    prompt = Prompt.load(cfg["extraction"]["prompts"]["deduplication"])
+    runner = BatchRunner(client, cfg, "deduplication", prompt, cfg["models"]["extraction"], Deduplication, poll_seconds)
+    return runner.run(items) if items else {}
+
+
+def apply_dedup(claims: pd.DataFrame, results: dict[str, dict]) -> pd.DataFrame:
+    """Adds duplicate_of (claim_id of the kept claim, or None) and dedup_status per claim.
+
+    Duplicates stay in the table, linked to the kept claim; agents only check claims with
+    duplicate_of == None. Unknown claim numbers in a model answer are ignored.
+    """
+    claims = claims.copy()
+    claims["duplicate_of"] = None
+    claims["dedup_status"] = "single"
+    for speech_id, g in claims.groupby("speech_id", sort=False):
+        if len(g) < 2:
+            continue
+        res = results.get(_dedup_input_id(speech_id, g))
+        if res is None:
+            claims.loc[g.index, "dedup_status"] = "not_run"
+            continue
+        if res["status"] != "ok":
+            claims.loc[g.index, "dedup_status"] = "failed"
+            continue
+        claims.loc[g.index, "dedup_status"] = "checked"
+        refs = _dedup_refs(g)
+        for grp in res["output"]["groups"]:
+            keep = refs.get(grp["keep"])
+            if keep is None:
+                continue
+            for d in grp["duplicates"]:
+                if d in refs and refs[d] != keep:
+                    claims.loc[claims.claim_id == refs[d], "duplicate_of"] = keep
+    return claims
 
 
 def estimate_cost(cfg: dict[str, Any], items: list[Item], out_tokens: int) -> float:

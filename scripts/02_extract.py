@@ -23,7 +23,8 @@ import pandas as pd  # noqa: E402
 
 from fcb.config import load_config  # noqa: E402
 from fcb.costs import check_budget, total_spend  # noqa: E402
-from fcb.extraction import STAGES, assemble, build_items, estimate_cost, run_stage  # noqa: E402
+from fcb.extraction import (STAGES, apply_dedup, assemble, build_dedup_items, build_items,  # noqa: E402
+                            estimate_cost, run_dedup, run_stage)
 
 # Assumed output tokens per request (JSON plus thinking) for the estimate; replaced by real figures after the test run.
 OUT_TOKENS = {"selection": 400, "disambiguation": 800, "decomposition": 900}
@@ -73,17 +74,24 @@ def main() -> None:
         results[stage] = run_stage(stage, client, cfg, items, cfg["extraction"]["poll_seconds"])
 
     claims, rejected = assemble(cfg, speeches, sents, results)
+    if args.stage == "all" and len(claims):
+        dedup_items = build_dedup_items(cfg, speeches, sents, claims)
+        print(f"\n== deduplication: {len(dedup_items)} speeches with 2+ claims")
+        claims = apply_dedup(claims, run_dedup(client, cfg, dedup_items, cfg["extraction"]["poll_seconds"]))
     out = cfg["paths"]["outputs"]
     out.mkdir(parents=True, exist_ok=True)
     suffix = "" if not args.speeches else f"_test{args.speeches}"
     claims.to_parquet(out / f"claims{suffix}.parquet", index=False)
     rejected.to_parquet(out / f"rejected_sentences{suffix}.parquet", index=False)
     if len(claims):
-        claims[["claim_id", "claim_type", "attribution", "claim", "sentence"]].to_csv(out / f"inspect_claims{suffix}.csv", index=False)
+        claims[["claim_id", "claim_type", "attribution", "duplicate_of", "claim", "sentence"]].to_csv(out / f"inspect_claims{suffix}.csv", index=False)
     if len(rejected):
         rejected[["sentence_id", "stage", "category", "reason", "sentence"]].to_csv(out / f"inspect_rejected{suffix}.csv", index=False)
 
     n_in = int(sents["procedural_rule"].isna().sum())
+    if "duplicate_of" in claims:
+        print(f"Duplicates within speeches: {claims['duplicate_of'].notna().sum()} "
+              f"-> {claims['duplicate_of'].isna().sum()} unique claims go to the agents")
     print(f"\nClaims: {len(claims)} from {claims['sentence_id'].nunique() if len(claims) else 0} sentences "
           f"({len(claims) / max(n_in, 1):.2f} claims per non-procedural sentence)")
     if len(rejected):
