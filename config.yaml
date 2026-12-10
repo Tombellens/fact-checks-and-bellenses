@@ -39,7 +39,9 @@ sampling:
 
 models:
   extraction: claude-haiku-5-5
-  agent: claude-sonnet-5-5
+  # Each agent (web, kb, memory) runs once per model listed here, on the same claims.
+  # Haiku is included to price a full-Congress census within a ~$5,000 project budget.
+  agents: [claude-sonnet-5-5, claude-haiku-5-5]
 
 extraction:
   prompts:                    # prompt file names in prompts/ (the name is the prompt version)
