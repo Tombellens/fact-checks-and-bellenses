@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import pandas as pd  # noqa: E402
 
 from fcb.config import load_config  # noqa: E402
-from fcb.costs import check_budget, total_spend  # noqa: E402
+from fcb.costs import require_api_key, check_budget, total_spend  # noqa: E402
 from fcb.extraction import (STAGES, apply_dedup, assemble, build_dedup_items, build_items,  # noqa: E402
                             estimate_cost, run_dedup, run_stage)
 
@@ -61,6 +61,7 @@ def main() -> None:
     if args.dry_run:
         print(f"Dry run: nothing sent. Spent so far: ${total_spend(cfg['paths']['call_log']):.2f}")
         return
+    require_api_key()
     check_budget(cfg, est, args.i_approved)
 
     import anthropic  # imported here so --dry-run works without an API key

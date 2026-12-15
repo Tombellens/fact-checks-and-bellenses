@@ -20,7 +20,7 @@ import pandas as pd  # noqa: E402
 
 from fcb.agents import AGENTS, checkable_claims, estimate_memory_cost, run_memory, verdict_rows  # noqa: E402
 from fcb.config import load_config  # noqa: E402
-from fcb.costs import check_budget, total_spend  # noqa: E402
+from fcb.costs import require_api_key, check_budget, total_spend  # noqa: E402
 
 
 def main() -> None:
@@ -52,6 +52,7 @@ def main() -> None:
     if args.dry_run:
         print(f"Dry run: nothing sent. Spent so far: ${total_spend(cfg['paths']['call_log']):.2f}")
         return
+    require_api_key()
     check_budget(cfg, est, args.i_approved)
 
     import anthropic

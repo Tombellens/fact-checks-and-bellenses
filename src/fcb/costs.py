@@ -73,3 +73,11 @@ def check_budget(cfg: dict[str, Any], estimate_usd: float, approved: bool) -> No
         raise SystemExit(f"Refusing: this run would take total spend past the ${cap:.0f} cap.")
     if estimate_usd > ask and not approved:
         raise SystemExit(f"Refusing: estimate is above ${ask:.0f}. Rerun with --i-approved after checking.")
+
+
+def require_api_key() -> None:
+    """Stop before any work if ANTHROPIC_API_KEY is not set in this shell (the key is never read from files)."""
+    import os
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        raise SystemExit("ANTHROPIC_API_KEY is not set in this shell. Run: export ANTHROPIC_API_KEY=... "
+                         "(or add that line to ~/.bashrc), then rerun. Nothing was sent.")
