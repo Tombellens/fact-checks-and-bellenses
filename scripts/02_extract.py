@@ -95,7 +95,7 @@ def main() -> None:
     print(f"\nClaims: {len(claims)} from {claims['sentence_id'].nunique() if len(claims) else 0} sentences "
           f"({len(claims) / max(n_in, 1):.2f} claims per non-procedural sentence)")
     if len(claims) and claims["flag_future_year"].any():
-        print(f"Claims with a year after the speech date (extraction error, not sent to agents): "
+        print(f"Claims with a date after the speech date (extraction error, not sent to agents): "
               f"{int(claims['flag_future_year'].sum())}")
         for c in claims.loc[claims["flag_future_year"], "claim"].head(5):
             print(f"  - {c}")

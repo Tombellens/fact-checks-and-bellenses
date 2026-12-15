@@ -98,14 +98,18 @@ def run_stage(stage: str, client: Any, cfg: dict[str, Any], items: list[Item], p
     return runner.run(items) if items else {}
 
 
-_YEAR = re.compile(r"\b(19\d\d|20\d\d)\b")
+_ISO_DATE = re.compile(r"\b(19\d\d|20\d\d)-(\d\d)-(\d\d)\b")
 
 
-def future_years(claim: str, speech_date: str) -> list[int]:
-    """Years in a claim that lie after the speech year: always an extraction error (the model's own
-    'now' leaking in), since a claim is about the world as of the speech."""
-    y = int(str(speech_date)[:4])
-    return sorted({int(x) for x in _YEAR.findall(claim) if int(x) > y})
+def future_years(claim: str, speech_date: str) -> list[str]:
+    """Full dates (YYYY-MM-DD) in a claim that lie after the speech date.
+
+    The model writes dates in this form only when it anchors a claim in time, so a later one is its own
+    'now' leaking in (v3: 'between early 2020 and 2026-02-26'). Bare later years are legitimate
+    ('fiscal year 2022', 'by 2024') and are not flagged.
+    """
+    d = str(speech_date)[:10]
+    return sorted({m.group(0) for m in _ISO_DATE.finditer(claim) if m.group(0) > d})
 
 
 def assemble(cfg: dict[str, Any], speeches: pd.DataFrame, sents: pd.DataFrame,

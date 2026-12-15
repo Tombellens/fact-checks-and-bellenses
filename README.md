@@ -73,7 +73,7 @@ Corpus rules, all set in `config.yaml`:
 
 - Every paid result is cached on disk under `cache/{stage}/{prompt version}/{model}/`. Rerunning a stage skips finished work and pays nothing for it. A new prompt version or model gets new cache keys, so old results stay comparable.
 - Each cached result also stores a hash of the exact request (prompt, speech context, task, effort, max_tokens, schema). If anything in the request changes, for example after rebuilding the corpus, that item is sent again rather than reusing a stale answer.
-- Claims containing a year after the speech date are flagged (`flag_future_year`) and not sent to the agents.
+- Claims containing a full date (YYYY-MM-DD) after the speech date are flagged (`flag_future_year`) and not sent to the agents.
 - Every paid call is logged to `logs/calls.jsonl`: timestamp, stage, model, prompt version, token counts including cache tokens, searches, cost in USD, and claim or sentence ID.
 - Scripts that spend money print an estimate first. They refuse a run above $50, unless you pass `--i-approved`, and any run that would take total spend past the $200 cap.
 
