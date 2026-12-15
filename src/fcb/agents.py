@@ -83,6 +83,7 @@ def verdict_rows(agent: str, model: str, results: dict[str, dict]) -> list[dict[
             "misleading_reason": out.get("misleading_reason"),
             "evidence": json.dumps(out.get("evidence", []), ensure_ascii=False),
             "n_evidence": len(out.get("evidence", [])), "motivation": out.get("motivation"),
+            "motivation_words": len((out.get("motivation") or "").split()), "recovered_from": r.get("recovered_from"),
             "input_tokens": u.get("input_tokens"), "output_tokens": u.get("output_tokens"),
             "cache_read_input_tokens": u.get("cache_read_input_tokens"),
             "cache_creation_input_tokens": u.get("cache_creation_input_tokens"),

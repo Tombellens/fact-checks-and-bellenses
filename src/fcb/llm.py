@@ -140,7 +140,31 @@ class BatchRunner:
         if r is None:
             return False
         stored = r.get("request_sha")
-        return stored is None or stored == self.sha.get(input_id, stored)
+        same = stored is None or stored == self.sha.get(input_id, stored)
+        if same and r.get("status") == "failed":
+            self._recheck(input_id, r)
+        return same
+
+    def _recheck(self, input_id: str, r: dict[str, Any]) -> None:
+        """A failed item whose saved answer passes the current checks becomes ok, at no API cost.
+
+        This recovers items failed by a check that has since been relaxed. The answer and its cost are
+        unchanged (the cost was logged when the call was made).
+        """
+        text = r.get("raw_text")
+        if not text:
+            return
+        try:
+            parsed = self.schema.model_validate_json(text)
+        except ValidationError:
+            return
+        if validate_check(self.schema, parsed):
+            return
+        self.cache.put(self.stage, self.prompt.name, self.model, input_id, {
+            **{k: v for k, v in r.items() if k not in ("error", "raw_text")},
+            "status": "ok", "output": parsed.model_dump(), "recovered_from": r.get("error"),
+        })
+        self.log(f"[{self.stage}] {input_id}: saved answer passes the current checks; marked ok (no new call)")
 
     def _akey(self, input_id: str) -> str:
         """Attempts are counted per request version, so a changed request starts at zero."""

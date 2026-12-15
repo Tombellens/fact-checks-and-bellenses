@@ -74,3 +74,20 @@ def test_memory_agent_retries_and_skips_duplicates(tmp_path):
     assert all(r["cost_usd"] > 0 for r in rows)
     run_memory(NS(messages=NS(batches=fake)), cfg, claims, "claude-haiku-5-5", poll_seconds=0)
     assert fake.n == {"C1": 1, "C2": 2}                         # cached: nothing resent
+
+
+def test_failed_item_recovered_without_new_call(tmp_path):
+    from fcb.agents import agent_prompt
+    from fcb.cache import ResultCache
+    cfg = copy.deepcopy(load_config())
+    cfg["paths"].update(cache=tmp_path / "cache", call_log=tmp_path / "calls.jsonl")
+    claims = checkable_claims(_claims()).head(1)
+    ok = {"verdict": "true", "misleading": False, "misleading_reason": None,
+          "evidence": [{"source": "model knowledge", "title": None, "publication_date": None, "quote": "q"}],
+          "motivation": "A. B. C. D. E. F. G. H."}
+    ResultCache(cfg["paths"]["cache"]).put("agent_memory", agent_prompt(cfg, "memory").name, "claude-haiku-5-5", "C1",
+        {"status": "failed", "error": "consistency: motivation has 8 sentences", "raw_text": json.dumps(ok),
+         "usage": {"input_tokens": 1}, "cost_usd": 0.001})
+    fake = FakeVerdictBatches()
+    res = run_memory(NS(messages=NS(batches=fake)), cfg, claims, "claude-haiku-5-5", poll_seconds=0)
+    assert fake.n == {} and res["C1"]["status"] == "ok" and res["C1"]["recovered_from"]
