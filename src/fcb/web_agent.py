@@ -302,8 +302,8 @@ def search_rows(model: str, results: dict[str, dict]) -> list[dict[str, Any]]:
 
 
 def estimate_web_cost(cfg: dict[str, Any], n_claims: int, model: str, mode: str,
-                      in_tok: int = 18000, out_tok: int = 2500) -> float:
-    """Cautious guess per claim: all searches used, tokens summed over the turns. Replace with pilot numbers."""
+                      in_tok: int = 12000, out_tok: int = 1500, searches: float = 2.1) -> float:
+    """Per claim, from the 20-claim test of 2026-12-16 (the higher of Sonnet and Haiku for each number)."""
     p = cfg["prices"][model]
     tokens = (in_tok * p["input"] + out_tok * p["output"]) / 1e6 * (cfg["prices"]["batch_discount"] if mode == "batch" else 1)
-    return n_claims * (tokens + search_cost(cfg["prices"], cfg["web_agent"]["search_backend"], cfg["web_agent"]["max_searches_per_claim"]))
+    return n_claims * (tokens + search_cost(cfg["prices"], cfg["web_agent"]["search_backend"]) * searches)

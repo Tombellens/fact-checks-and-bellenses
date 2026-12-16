@@ -79,7 +79,7 @@ agent_settings:
   prompts:                    # shared instructions + one evidence-source section per agent
     base: agent_base_v2
     memory: agent_memory_v1
-    web: agent_web_v1
+    web: agent_web_v2
     kb: agent_kb_v1
   effort: medium              # same for every agent and model, for comparability
   max_tokens: 16000           # includes thinking tokens

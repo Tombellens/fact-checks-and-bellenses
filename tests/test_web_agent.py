@@ -230,3 +230,17 @@ def test_bad_key_is_found_before_any_model_call(tmp_path, monkeypatch):
         Searcher(cfg, _brave_http(calls, 422, body), sleep=lambda x: None).check()
     assert len(calls) == 1 and "test-key" not in str(e.value)
     Searcher(cfg, _brave_http(calls), sleep=lambda x: None).check()
+
+
+def test_later_bill_actions_are_removed():
+    from fcb.search import remove_later_actions
+    t = "Sponsor: Schrier (Introduced 07/16/2021)\n- **Latest Action:**: Senate - 12/09/2021 Received in the Senate\nThe bill makes interest available."
+    out = remove_later_actions("https://www.congress.gov/bill/117th-congress/house-bill/4489", t, date(2021, 12, 8))
+    assert "12/09/2021" not in out and "07/16/2021" in out and "makes interest available" in out
+    assert remove_later_actions("https://www.cnn.com/x", t, date(2021, 12, 8)) == t
+
+
+def test_empty_motivation_is_rejected():
+    from fcb.schemas import Verdict, validate_check
+    v = Verdict(evidence=[], motivation=" ", verdict="insufficient_evidence", misleading_reason=None, misleading=False)
+    assert any("motivation is empty" in p for p in validate_check(Verdict, v))

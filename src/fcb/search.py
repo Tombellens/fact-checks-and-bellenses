@@ -79,6 +79,25 @@ def update_dates(text: str) -> list[date]:
     return out
 
 
+def remove_later_actions(url: str, text: str, cutoff: date) -> str:
+    """Bill pages keep a status line that is updated for years ("Latest Action: Senate - 12/09/2021 ..."). On
+    legislative sites, lines with a status or action date on or after the speech date are removed."""
+    host = (urlparse(url).hostname or "").removeprefix("www.")
+    if not any(host == h or host.endswith("." + h) for h in ("congress.gov", "govtrack.us", "legiscan.com")):
+        return text
+    def late(line: str) -> bool:
+        if not re.search(r"(?i)latest action|tracker|status|became (?:public )?law|passed|\b\d{1,2}/\d{1,2}/\d{4}", line):
+            return False
+        for x in re.finditer(_DATE, line):
+            g = x.groupdict()
+            for y, m, d in ((g["y"], g["m"], g["d"]), (g["y2"], g["mon"], g["d2"]),
+                            (g["y3"], g["mon3"], g["d3"]), (g["y4"], g["m4"], g["d4"])):
+                if y and (v := _to_date(y, m, d)) and v >= cutoff:
+                    return True
+        return False
+    return "\n".join(x for x in text.split("\n") if not late(x))
+
+
 def published(result: dict[str, Any]) -> date | None:
     p = result.get("publishedDate")
     if p:
@@ -293,6 +312,7 @@ class Searcher:
                 continue
             why = drop_reason(r, cutoff, w["blocked_domains"])
             passage = "\n[...]\n".join(r.get("highlights") or []) or (r.get("text") or "")[:w["passage_chars"]]
+            passage = remove_later_actions(r["url"], passage, cutoff)
             if why is None and not passage.strip():
                 why = "no_text"
             if why:

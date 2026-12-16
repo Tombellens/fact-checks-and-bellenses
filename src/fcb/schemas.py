@@ -128,6 +128,8 @@ def validate_check(model: type[BaseModel], obj: BaseModel) -> list[str]:
             problems.append("misleading flag is only for claims judged true")
         if obj.verdict != "insufficient_evidence" and not obj.evidence:
             problems.append("true/false verdict without evidence")
+        if not obj.motivation.strip():
+            problems.append("motivation is empty; explain in 2-4 sentences what the evidence shows")
         # Motivation length is not checked: a naive sentence count splits "H.R. 3146" and "U.S.", and a
         # longer motivation is not wrong. It is reported in verdicts.parquet (motivation_words) instead.
     if isinstance(obj, Decomposition):
