@@ -77,7 +77,7 @@ budget:
 
 agent_settings:
   prompts:                    # shared instructions + one evidence-source section per agent
-    base: agent_base_v1
+    base: agent_base_v2
     memory: agent_memory_v1
     web: agent_web_v1
     kb: agent_kb_v1

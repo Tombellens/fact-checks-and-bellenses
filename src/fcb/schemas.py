@@ -72,11 +72,14 @@ class Evidence(_Strict):
 
 
 class Verdict(_Strict):
-    verdict: Literal["true", "false", "insufficient_evidence"]
-    misleading: bool                  # true but misleading (cherry-picked, missing context, wrong baseline)
-    misleading_reason: Optional[str]
+    # Field order matters: structured output is written in this order, so the model must state its
+    # evidence and reasoning before it commits to a verdict. With the verdict first (agent_base_v1),
+    # 4 of Sonnet's 26 "false" verdicts contradicted their own motivation.
     evidence: list[Evidence]
     motivation: str                   # 2-4 sentences
+    verdict: Literal["true", "false", "insufficient_evidence"]
+    misleading_reason: Optional[str]
+    misleading: bool                  # true but misleading (cherry-picked, missing context, wrong baseline)
 
 
 # ---------------------------------------------------------------- helpers

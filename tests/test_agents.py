@@ -91,3 +91,10 @@ def test_failed_item_recovered_without_new_call(tmp_path):
     fake = FakeVerdictBatches()
     res = run_memory(NS(messages=NS(batches=fake)), cfg, claims, "claude-haiku-5-5", poll_seconds=0)
     assert fake.n == {} and res["C1"]["status"] == "ok" and res["C1"]["recovered_from"]
+
+
+def test_reasoning_comes_before_verdict():
+    s = api_schema(Verdict)
+    order = list(s["properties"])
+    assert order.index("evidence") < order.index("motivation") < order.index("verdict")
+    assert s["required"] == order          # all required, so the API keeps this order

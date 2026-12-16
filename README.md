@@ -79,7 +79,7 @@ Corpus rules, all set in `config.yaml`:
 
 ## Stage 3: fact-checking agents (in progress)
 
-All agents share one instruction file (`prompts/agent_base_v1.md`) plus a short section on their evidence source (`agent_memory_v1.md`, ...), one input format (claim, type, period, attribution, speech date, chamber, original sentence; no party) and one output schema: `verdict` (true / false / insufficient_evidence), a `misleading` flag with reason (only for true claims), `evidence` (source, title, date, quote) and a 2–4 sentence `motivation`. Only canonical claims (empty `duplicate_of`) are checked. Each agent runs once per model in `models.agents` (Sonnet 5.5 and Haiku 5.5).
+All agents share one instruction file (`prompts/agent_base_v2.md`) plus a short section on their evidence source (`agent_memory_v1.md`, ...), one input format (claim, type, period, attribution, speech date, chamber, original sentence; no party) and one output schema: `verdict` (true / false / insufficient_evidence), a `misleading` flag with reason (only for true claims), `evidence` (source, title, date, quote) and a 2–4 sentence `motivation`. Only canonical claims (empty `duplicate_of`) are checked. Each agent runs once per model in `models.agents` (Sonnet 5.5 and Haiku 5.5).
 
 Built so far: the memory-only agent, on the Batch API.
 
