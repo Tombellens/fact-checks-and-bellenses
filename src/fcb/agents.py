@@ -2,7 +2,7 @@
 (schemas.Verdict); they differ only in their evidence source.
 
   memory: no tools; Message Batches API (built)
-  web:    own search tool with a date cutoff before the model sees results (not built yet)
+  web:    own search tool with a date cutoff before the model sees results (web_agent.py)
   kb:     local index of primary sources filtered by date (not built yet)
 
 Only canonical claims (duplicate_of is empty) are checked. Every agent runs once per model in
@@ -87,7 +87,9 @@ def verdict_rows(agent: str, model: str, results: dict[str, dict]) -> list[dict[
             "input_tokens": u.get("input_tokens"), "output_tokens": u.get("output_tokens"),
             "cache_read_input_tokens": u.get("cache_read_input_tokens"),
             "cache_creation_input_tokens": u.get("cache_creation_input_tokens"),
-            "web_searches": r.get("web_searches", 0), "cost_usd": r.get("cost_usd"),
+            "web_searches": r.get("web_searches", 0), "turns": r.get("turns", 1),
+            "sources_seen": r.get("sources_seen"), "quotes_found": r.get("quotes_found"),
+            "search_cost_usd": r.get("search_cost_usd", 0.0), "cost_usd": r.get("cost_usd"),
             "error": r.get("error"),
         })
     return rows

@@ -81,7 +81,7 @@ Corpus rules, all set in `config.yaml`:
 
 All agents share one instruction file (`prompts/agent_base_v2.md`) plus a short section on their evidence source (`agent_memory_v1.md`, ...), one input format (claim, type, period, attribution, speech date, chamber, original sentence; no party) and one output schema: `verdict` (true / false / insufficient_evidence), a `misleading` flag with reason (only for true claims), `evidence` (source, title, date, quote) and a 2–4 sentence `motivation`. Only canonical claims (empty `duplicate_of`) are checked. Each agent runs once per model in `models.agents` (Sonnet 5.5 and Haiku 5.5).
 
-Built so far: the memory-only agent, on the Batch API.
+Built so far: the memory-only agent and the web agent. The knowledge-base agent is not built yet.
 
 ```bash
 .venv/bin/python scripts/03_agents.py --agent memory --claims outputs/claims_test5.parquet --dry-run
@@ -89,3 +89,23 @@ Built so far: the memory-only agent, on the Batch API.
 ```
 
 Writes `outputs/verdicts{suffix}.parquet`, one row per claim × agent × model, with tokens and cost.
+
+### Web agent
+
+`--agent web` gives the model one tool, `search`, with at most 3 searches per claim. It needs `EXA_API_KEY` in the shell. Before the model sees a page:
+
+- fact-check sites and pages are dropped (`web_agent.blocked_domains`, or "fact check" in the title or URL);
+- pages published on or after the speech date, and undated pages, are dropped;
+- pages that say they were updated on or after the speech date are dropped;
+- Wikipedia pages are replaced by their last revision before the speech date.
+
+`outputs/searches{suffix}.parquet` lists every page found, shown or dropped, with the reason. `sources_seen` and `quotes_found` in the verdicts count the cited sources that were really shown, and the quotes that really occur in the shown passage.
+
+**Known limit:** a page that was changed later without saying so passes the filter.
+
+```bash
+.venv/bin/python scripts/03_agents.py --agent web --sample 20 --mode sync
+.venv/bin/python scripts/03_agents.py --agent web
+```
+
+`--mode batch` (the default) sends each round as one Message Batch at half the token price; `--mode sync` is faster and meant for small tests. An interrupted run continues where it stopped. `cost_usd` per claim counts searches at list price even when they came from the cache; `logs/calls.jsonl` has the money actually spent.
