@@ -17,6 +17,11 @@ M = "claude-haiku-5-5"
 GOOD = "https://www.bls.gov/news/jobs.htm"
 
 
+@pytest.fixture(autouse=True)
+def _contact(monkeypatch):
+    monkeypatch.setenv("WIKIMEDIA_CONTACT", "https://example.org")
+
+
 def _cfg(tmp_path):
     cfg = copy.deepcopy(load_config())
     cfg["paths"].update(cache=tmp_path / "cache", call_log=tmp_path / "calls.jsonl")
@@ -130,6 +135,12 @@ def test_loop(tmp_path, mode):
         tok = turns[r["claim_id"]] * (1000 * price["input"] + 100 * price["output"]) / 1e6 * (0.5 if mode == "batch" else 1)
         assert r["cost_usd"] == pytest.approx(tok + 0.007)
     assert {x["drop_reason"] for x in search_rows(M, res)} >= {None, "fact_check", "undated"}
+
+
+def test_wikipedia_is_not_contacted_without_contact(tmp_path, monkeypatch):
+    monkeypatch.delenv("WIKIMEDIA_CONTACT")
+    r = Searcher(_cfg(tmp_path), _http([])).search("unemployment rate", "2021-03-02")
+    assert [p["url"] for p in r["shown"]] == [GOOD] and "wikipedia_not_available" in [p["reason"] for p in r["dropped"]]
 
 
 def test_stops_searching_at_the_limit(tmp_path):

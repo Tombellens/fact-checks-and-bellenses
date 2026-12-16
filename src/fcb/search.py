@@ -3,7 +3,8 @@
   1. fact-check sites and pages are dropped (blocked_domains, or "fact check" in the title or URL);
   2. pages must be published before the speech date; undated pages are dropped;
   3. pages whose text says they were updated on or after the speech date are dropped;
-  4. Wikipedia pages are replaced by the last revision before the speech date.
+  4. Wikipedia pages are replaced by the last revision before the speech date, or dropped if
+     WIKIMEDIA_CONTACT is not set.
 
 Every dropped page is kept in the search record with its reason. Searches are cached on disk, so a
 rerun, or a second model asking the same question, costs nothing.
@@ -30,7 +31,13 @@ from .cache import ResultCache
 from .costs import log_call, search_cost
 
 EXA_URL = "https://api.exa.ai/search"
-USER_AGENT = "fact-check-research/0.1"
+
+
+def wikipedia_user_agent() -> str | None:
+    """Wikimedia's robot policy (https://w.wiki/4wJS) asks for contact details in the User-Agent. Whoever runs
+    this sets them in WIKIMEDIA_CONTACT (an email address or URL). Without it, Wikipedia is not contacted."""
+    contact = os.environ.get("WIKIMEDIA_CONTACT", "").strip()
+    return f"fact-check-research/0.1 ({contact})" if contact else None
 
 
 class SearchFatal(Exception):
@@ -135,14 +142,14 @@ def wikipedia_as_of(http: httpx.Client, url: str, cutoff: date, query: str, max_
     r = http.get(api, params={"action": "query", "format": "json", "formatversion": 2, "prop": "revisions",
                               "titles": title, "redirects": 1, "rvlimit": 1, "rvprop": "ids|timestamp",
                               "rvdir": "older", "rvstart": f"{cutoff.isoformat()}T00:00:00Z"},
-                 headers={"User-Agent": USER_AGENT})
+                 headers={"User-Agent": wikipedia_user_agent() or ""})
     r.raise_for_status()
     pages = (r.json().get("query") or {}).get("pages") or []
     revs = pages[0].get("revisions") if pages else None
     if not revs:
         return None
     r = http.get(api, params={"action": "parse", "format": "json", "formatversion": 2, "prop": "text",
-                              "oldid": revs[0]["revid"]}, headers={"User-Agent": USER_AGENT})
+                              "oldid": revs[0]["revid"]}, headers={"User-Agent": wikipedia_user_agent() or ""})
     r.raise_for_status()
     body = re.sub(r"(?s)<(style|script|sup)\b.*?</\1>", "", r.json()["parse"]["text"])
     paras = [html.unescape(re.sub(r"<[^>]+>", "", p)).strip() for p in re.findall(r"(?s)<(?:p|li)\b[^>]*>(.*?)</(?:p|li)>", body)]
@@ -170,6 +177,7 @@ class Searcher:
         self.cfg, self.w = cfg, cfg["web_agent"]
         self.http = http or httpx.Client(timeout=60, follow_redirects=True)
         self.cache, self.sleep = ResultCache(cfg["paths"]["cache"]), sleep
+        self.wikipedia_on = wikipedia_user_agent() is not None
 
     def _post(self, body: dict[str, Any]) -> dict[str, Any]:
         err = ""
@@ -216,6 +224,9 @@ class Searcher:
             if len(shown) >= w["results_per_search"]:
                 dropped.append({**rec, "reason": "beyond_limit"})
                 continue
+            if is_wikipedia(r["url"]) and not self.wikipedia_on:
+                dropped.append({**rec, "reason": "wikipedia_not_available"})
+                continue
             if is_wikipedia(r["url"]) and not blocked(r["url"], r.get("title"), w["blocked_domains"]):
                 old = self._wikipedia(r["url"], cutoff, query)
                 if old:
@@ -241,6 +252,13 @@ class Searcher:
                 try:
                     hit = {"page": wikipedia_as_of(self.http, url, cutoff, query, self.w["passage_chars"])}
                     break
+                except httpx.HTTPStatusError as e:
+                    if e.response.status_code == 403:      # refused: respect it and stop asking in this run
+                        if self.wikipedia_on:
+                            print("Wikipedia refused our requests (403); its pages are dropped for the rest of this run.")
+                        self.wikipedia_on = False
+                        return None
+                    self.sleep(2 ** attempt)
                 except (httpx.HTTPError, KeyError, ValueError):
                     self.sleep(2 ** attempt)
             if hit is None:

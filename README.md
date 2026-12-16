@@ -97,7 +97,7 @@ Writes `outputs/verdicts{suffix}.parquet`, one row per claim × agent × model, 
 - fact-check sites and pages are dropped (`web_agent.blocked_domains`, or "fact check" in the title or URL);
 - pages published on or after the speech date, and undated pages, are dropped;
 - pages that say they were updated on or after the speech date are dropped;
-- Wikipedia pages are replaced by their last revision before the speech date.
+- Wikipedia pages are replaced by their last revision before the speech date. Wikimedia's [robot policy](https://w.wiki/4wJS) asks for contact details, so this only works if you set `WIKIMEDIA_CONTACT` (an email address or project URL, sent to Wikimedia with each request). Without it, Wikipedia pages are dropped.
 
 `outputs/searches{suffix}.parquet` lists every page found, shown or dropped, with the reason. `sources_seen` and `quotes_found` in the verdicts count the cited sources that were really shown, and the quotes that really occur in the shown passage.
 
