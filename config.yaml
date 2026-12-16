@@ -87,8 +87,8 @@ agent_settings:
 web_agent:
   search_backend: brave       # brave | exa
   # Brave's standard terms forbid storing results and using them to evaluate AI models, and this pipeline
-  # does both. Set to true once Brave has agreed in writing; until then the web agent refuses to run.
-  brave_storage_permission: false
+  # does both. Set to true by decision of the project lead (2026-12-16), who arranges approval before publication.
+  brave_storage_permission: true
   max_searches_per_claim: 3
   results_fetched: 10         # fetched per search, then filtered
   results_per_search: 5       # shown to the model after filtering
