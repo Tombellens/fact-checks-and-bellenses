@@ -25,6 +25,7 @@ def _contact(monkeypatch):
 def _cfg(tmp_path):
     cfg = copy.deepcopy(load_config())
     cfg["paths"].update(cache=tmp_path / "cache", call_log=tmp_path / "calls.jsonl")
+    cfg["web_agent"]["search_backend"] = "exa"
     return cfg
 
 
@@ -167,3 +168,54 @@ def test_interrupted_batch_is_collected_not_resent(tmp_path):
     log = [json.loads(x) for x in open(cfg["paths"]["call_log"])]
     assert sum(x["stage"] == "agent_web" for x in log) == 2
     assert os.environ.get("EXA_API_KEY", "no-key") not in json.dumps(log)
+
+
+def _brave_http(calls, status=200, body=None):
+    raw = {"grounding": {"generic": [
+        {"url": GOOD, "title": "Jobs", "snippets": ["Unemployment was 6.2 percent.", "More text."]},
+        {"url": "https://www.politifact.com/x", "title": "x", "snippets": ["no"]},
+        {"url": "https://a.com/1", "title": "late", "snippets": ["no"]},
+        {"url": "https://a.com/2", "title": "undated", "snippets": ["no"]}]},
+        "sources": {GOOD: {"age": ["Friday, February 05, 2021", "2021-02-05", "2139 days ago", "2021-02-05T13:00:00Z"]},
+                    "https://www.politifact.com/x": {"age": ["", "2021-01-01", ""]},
+                    "https://a.com/1": {"age": ["Tuesday, March 02, 2021", "2021-03-02", "x"]}, "https://a.com/2": {"age": []}}}
+
+    def handler(req):
+        assert req.url.host == "api.search.brave.com" and req.headers["x-subscription-token"] == "test-key"
+        calls.append(json.loads(req.content))
+        return httpx.Response(status, json=body or raw)
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_brave_backend(tmp_path, monkeypatch):
+    monkeypatch.setenv("BRAVE_API_KEY", "test-key")
+    cfg, calls = _cfg(tmp_path), []
+    cfg["web_agent"]["search_backend"] = "brave"
+    s = Searcher(cfg, _brave_http(calls), sleep=lambda x: None)
+    r = s.search("unemployment " * 100, "2021-03-02")
+    assert [p["url"] for p in r["shown"]] == [GOOD] and r["shown"][0]["date"] == "2021-02-05"
+    assert [p["reason"] for p in r["dropped"]] == ["fact_check", "published_on_or_after_speech", "undated"]
+    assert calls[0]["freshness"].endswith("to2021-03-01") and len(calls[0]["q"].split()) <= 75 and len(calls[0]["q"]) <= 600
+    assert "$discard,site=politifact.com" in calls[0]["goggles"].split("\n")
+    log = open(cfg["paths"]["call_log"]).read()
+    assert json.loads(log)["cost_usd"] == 0.005 and "test-key" not in log
+
+
+def test_brave_monthly_quota_stops_at_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("BRAVE_API_KEY", "test-key")
+    cfg, calls = _cfg(tmp_path), []
+    cfg["web_agent"]["search_backend"] = "brave"
+    with pytest.raises(SearchFatal):
+        Searcher(cfg, _brave_http(calls, 429, {"error": {"code": "QUOTA_LIMITED"}}), sleep=lambda x: None).search("q", "2021-03-02")
+    assert len(calls) == 1
+
+
+def test_brave_needs_confirmed_permission(tmp_path, monkeypatch):
+    from fcb.search import require_search_key
+    monkeypatch.setenv("BRAVE_API_KEY", "test-key")
+    cfg = _cfg(tmp_path)
+    cfg["web_agent"].update(search_backend="brave", brave_storage_permission=False)
+    with pytest.raises(SystemExit, match="terms"):
+        require_search_key(cfg)
+    cfg["web_agent"]["brave_storage_permission"] = True
+    require_search_key(cfg)

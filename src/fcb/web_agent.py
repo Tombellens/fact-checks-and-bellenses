@@ -306,4 +306,4 @@ def estimate_web_cost(cfg: dict[str, Any], n_claims: int, model: str, mode: str,
     """Cautious guess per claim: all searches used, tokens summed over the turns. Replace with pilot numbers."""
     p = cfg["prices"][model]
     tokens = (in_tok * p["input"] + out_tok * p["output"]) / 1e6 * (cfg["prices"]["batch_discount"] if mode == "batch" else 1)
-    return n_claims * (tokens + search_cost(cfg["prices"], "exa", cfg["web_agent"]["max_searches_per_claim"]))
+    return n_claims * (tokens + search_cost(cfg["prices"], cfg["web_agent"]["search_backend"], cfg["web_agent"]["max_searches_per_claim"]))

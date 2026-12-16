@@ -9,8 +9,8 @@
 Every dropped page is kept in the search record with its reason. Searches are cached on disk, so a
 rerun, or a second model asking the same question, costs nothing.
 
-Known limit: a page edited later without saying so passes. Exa's snapshotAsOf would solve this, but
-it only reaches back 5 months on the standard plan.
+Known limit: a page edited later without saying so passes. With Exa the first part of the page text is
+scanned for update dates; Brave returns passages only, so only those are scanned.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ import json
 import os
 import re
 import time
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Callable
 from urllib.parse import unquote, urlparse
 
@@ -31,6 +31,7 @@ from .cache import ResultCache
 from .costs import log_call, search_cost
 
 EXA_URL = "https://api.exa.ai/search"
+BRAVE_URL = "https://api.search.brave.com/res/v1/llm/context"
 
 
 def wikipedia_user_agent() -> str | None:
@@ -160,13 +161,64 @@ def wikipedia_as_of(http: httpx.Client, url: str, cutoff: date, query: str, max_
             "url": f"https://{u.hostname}/w/index.php?oldid={revs[0]['revid']}"}
 
 
-# ---------------------------------------------------------------- search
+# ---------------------------------------------------------------- search backends
+# Each backend builds a request and turns the answer into the same list of results:
+#   {"url", "title", "publishedDate" (or None), "text" (scanned for update dates), "highlights" (shown to the model)}
+def _exa_body(query: str, cutoff: date, w: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "query": query, "type": "auto", "numResults": w["results_fetched"],
+        "endPublishedDate": f"{cutoff.isoformat()}T00:00:00.000Z",
+        "excludeDomains": [d for d in w["blocked_domains"] if "*" not in d],
+        "contents": {"text": {"maxCharacters": w["date_check_chars"]},
+                     "highlights": {"query": query, "maxCharacters": w["passage_chars"]}},
+    }
+
+
+def _exa_results(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    return raw.get("results") or []
+
+
+def _brave_body(query: str, cutoff: date, w: dict[str, Any]) -> dict[str, Any]:
+    """Brave LLM Context. Queries are limited to 75 words and 600 characters."""
+    return {
+        "q": " ".join(query.split()[:75])[:600], "country": "US", "search_lang": "en", "spellcheck": False,
+        "count": 20, "maximum_number_of_urls": w["results_fetched"], "maximum_number_of_tokens": 8192,
+        "freshness": f"1900-01-01to{(cutoff - timedelta(days=1)).isoformat()}",
+        "goggles": "\n".join(f"$discard,site={d}" for d in w["blocked_domains"] if "*" not in d),
+    }
+
+
+def _brave_results(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    out = []
+    for g in (raw.get("grounding") or {}).get("generic") or []:
+        src = (raw.get("sources") or {}).get(g.get("url")) or {}
+        # age: ["Monday, January 15, 2024", "2024-01-15", "380 days ago", "2024-01-15T13:45:02Z"], or empty
+        day = next((a[:10] for a in src.get("age") or [] if re.match(r"\d{4}-\d\d-\d\d", str(a))), None)
+        snippets = [x for x in g.get("snippets") or [] if isinstance(x, str)]
+        out.append({"url": g.get("url"), "title": g.get("title") or src.get("title"), "publishedDate": day,
+                    "text": "\n".join(snippets), "highlights": snippets})
+    return out
+
+
+BACKENDS = {
+    "exa": {"url": EXA_URL, "key": "EXA_API_KEY", "header": "x-api-key", "body": _exa_body, "results": _exa_results},
+    "brave": {"url": BRAVE_URL, "key": "BRAVE_API_KEY", "header": "X-Subscription-Token", "body": _brave_body,
+              "results": _brave_results},
+}
+
+
 def require_search_key(cfg: dict[str, Any]) -> None:
-    b = cfg["web_agent"]["search_backend"]
-    if b != "exa":
-        raise SystemExit(f"Search backend {b!r} is not built. Set web_agent.search_backend to exa.")
-    if not os.environ.get("EXA_API_KEY"):
-        raise SystemExit("EXA_API_KEY is not set in this shell. Run: export EXA_API_KEY=... then rerun. Nothing was sent.")
+    w = cfg["web_agent"]
+    name = w["search_backend"]
+    if name not in BACKENDS:
+        raise SystemExit(f"Unknown search backend {name!r}. Set web_agent.search_backend to one of {list(BACKENDS)}.")
+    if name == "brave" and not w.get("brave_storage_permission"):
+        raise SystemExit("Brave's standard terms (section 3b) forbid storing search results and using them to evaluate AI\n"
+                         "models; this pipeline does both. Once Brave has agreed in writing, set\n"
+                         "web_agent.brave_storage_permission: true in config.yaml. Nothing was sent.")
+    key = BACKENDS[name]["key"]
+    if not os.environ.get(key):
+        raise SystemExit(f"{key} is not set in this shell. Run: export {key}=... then rerun. Nothing was sent.")
 
 
 class Searcher:
@@ -175,49 +227,45 @@ class Searcher:
     def __init__(self, cfg: dict[str, Any], http: httpx.Client | None = None,
                  sleep: Callable[[float], None] = time.sleep):
         self.cfg, self.w = cfg, cfg["web_agent"]
+        self.name = self.w["search_backend"]
+        self.backend = BACKENDS[self.name]
         self.http = http or httpx.Client(timeout=60, follow_redirects=True)
         self.cache, self.sleep = ResultCache(cfg["paths"]["cache"]), sleep
         self.wikipedia_on = wikipedia_user_agent() is not None
 
     def _post(self, body: dict[str, Any]) -> dict[str, Any]:
-        err = ""
+        b, err = self.backend, ""
         for attempt in range(5):
             try:
-                r = self.http.post(EXA_URL, json=body, headers={"x-api-key": os.environ.get("EXA_API_KEY", "")})
+                r = self.http.post(b["url"], json=body, headers={b["header"]: os.environ.get(b["key"], "")})
             except httpx.TransportError as e:
                 err = type(e).__name__
             else:
                 if r.status_code == 200:
                     return r.json()
                 err = f"HTTP {r.status_code}: {r.text[:200]}"
-                if r.status_code < 500 and r.status_code != 429:
-                    raise SearchFatal(f"Exa refused the search. {err}")
+                if (r.status_code < 500 and r.status_code != 429) or "QUOTA_LIMITED" in r.text:
+                    raise SearchFatal(f"{self.name} refused the search. {err}")
             self.sleep(2 ** attempt)
-        raise SearchFatal(f"Exa failed 5 times. {err}")
+        raise SearchFatal(f"{self.name} failed 5 times. {err}")
 
     def search(self, query: str, speech_date: str, meta: dict[str, Any] | None = None) -> dict[str, Any]:
         w, cutoff = self.w, date.fromisoformat(str(speech_date)[:10])
-        body = {
-            "query": query, "type": "auto", "numResults": w["results_fetched"],
-            "endPublishedDate": f"{cutoff.isoformat()}T00:00:00.000Z",
-            "excludeDomains": [d for d in w["blocked_domains"] if "*" not in d],
-            "contents": {"text": {"maxCharacters": w["date_check_chars"]},
-                         "highlights": {"query": query, "maxCharacters": w["passage_chars"]}},
-        }
+        body = self.backend["body"](query, cutoff, w)
         key = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:24]
-        raw = self.cache.get("search", "exa", "raw", key)
+        raw = self.cache.get("search", self.name, "raw", key)
         cached = raw is not None
         if raw is None:
             raw = self._post(body)
-            cost = (raw.get("costDollars") or {}).get("total")
-            cost = cost if cost is not None else search_cost(self.cfg["prices"], "exa")
+            cost = (raw.get("costDollars") or {}).get("total")      # Exa reports it, Brave does not
+            cost = cost if cost is not None else search_cost(self.cfg["prices"], self.name)
             log_call(self.cfg["paths"]["call_log"], {
-                "stage": "search", "model": "exa", "query": query, "cutoff": cutoff.isoformat(),
+                "stage": "search", "model": self.name, "query": query, "cutoff": cutoff.isoformat(),
                 "web_searches": 1, "cost_usd": cost, "status": "ok", **(meta or {})})
-            self.cache.put("search", "exa", "raw", key, raw)
+            self.cache.put("search", self.name, "raw", key, raw)
 
         shown, dropped = [], []
-        for r in raw.get("results") or []:
+        for r in self.backend["results"](raw):
             if not r.get("url"):
                 continue
             rec = {"url": r["url"], "title": r.get("title"), "date": str(published(r) or "") or None}

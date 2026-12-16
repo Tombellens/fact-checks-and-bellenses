@@ -92,7 +92,7 @@ Writes `outputs/verdicts{suffix}.parquet`, one row per claim × agent × model, 
 
 ### Web agent
 
-`--agent web` gives the model one tool, `search`, with at most 3 searches per claim. It needs `EXA_API_KEY` in the shell. Before the model sees a page:
+`--agent web` gives the model one tool, `search`, with at most 3 searches per claim. The search backend is Brave (LLM Context, `BRAVE_API_KEY`) or Exa (`EXA_API_KEY`), set by `web_agent.search_backend`. Brave's standard terms (section 3b) forbid storing results and using them to evaluate AI models, so the Brave backend only runs once `web_agent.brave_storage_permission` is set to true, after written permission. Before the model sees a page:
 
 - fact-check sites and pages are dropped (`web_agent.blocked_domains`, or "fact check" in the title or URL);
 - pages published on or after the speech date, and undated pages, are dropped;
@@ -101,7 +101,7 @@ Writes `outputs/verdicts{suffix}.parquet`, one row per claim × agent × model, 
 
 `outputs/searches{suffix}.parquet` lists every page found, shown or dropped, with the reason. `sources_seen` and `quotes_found` in the verdicts count the cited sources that were really shown, and the quotes that really occur in the shown passage.
 
-**Known limit:** a page that was changed later without saying so passes the filter.
+**Known limit:** a page that was changed later without saying so passes the filter. With Brave, only the returned passages are scanned for update dates; with Exa, the first part of the page.
 
 ```bash
 .venv/bin/python scripts/03_agents.py --agent web --sample 20 --mode sync

@@ -85,12 +85,15 @@ agent_settings:
   max_tokens: 16000           # includes thinking tokens
 
 web_agent:
-  search_backend: exa         # exa | brave
+  search_backend: brave       # brave | exa
+  # Brave's standard terms forbid storing results and using them to evaluate AI models, and this pipeline
+  # does both. Set to true once Brave has agreed in writing; until then the web agent refuses to run.
+  brave_storage_permission: false
   max_searches_per_claim: 3
-  results_fetched: 10         # fetched per search (10 is included in Exa's base price), then filtered
+  results_fetched: 10         # fetched per search, then filtered
   results_per_search: 5       # shown to the model after filtering
   passage_chars: 2000         # per page, shown to the model
-  date_check_chars: 10000     # per page, scanned for "updated on ..." dates
+  date_check_chars: 10000     # per page, scanned for "updated on ..." dates (Exa only)
   workers: 8                  # parallel searches (and model calls in --mode sync)
   # Fact-check sources, excluded from search queries and again after retrieval.
   # A bare domain blocks that domain and its subdomains. An entry with "*" is a glob
