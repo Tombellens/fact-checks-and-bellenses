@@ -219,3 +219,14 @@ def test_brave_needs_confirmed_permission(tmp_path, monkeypatch):
         require_search_key(cfg)
     cfg["web_agent"]["brave_storage_permission"] = True
     require_search_key(cfg)
+
+
+def test_bad_key_is_found_before_any_model_call(tmp_path, monkeypatch):
+    monkeypatch.setenv("BRAVE_API_KEY", "test-key")
+    cfg, calls = _cfg(tmp_path), []
+    cfg["web_agent"]["search_backend"] = "brave"
+    body = {"error": {"status": 422, "detail": "The provided API key is invalid.", "code": "SUBSCRIPTION_TOKEN_INVALID"}}
+    with pytest.raises(SearchFatal, match="does not accept the key") as e:
+        Searcher(cfg, _brave_http(calls, 422, body), sleep=lambda x: None).check()
+    assert len(calls) == 1 and "test-key" not in str(e.value)
+    Searcher(cfg, _brave_http(calls), sleep=lambda x: None).check()

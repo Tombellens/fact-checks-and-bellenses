@@ -244,10 +244,19 @@ class Searcher:
                 if r.status_code == 200:
                     return r.json()
                 err = f"HTTP {r.status_code}: {r.text[:200]}"
+                if "SUBSCRIPTION_TOKEN" in r.text or r.status_code == 401:
+                    raise SearchFatal(f"{self.name} does not accept the key in {b['key']} "
+                                      f"({len(os.environ.get(b['key'], ''))} characters long). Check the key and export it again.")
                 if (r.status_code < 500 and r.status_code != 429) or "QUOTA_LIMITED" in r.text:
                     raise SearchFatal(f"{self.name} refused the search. {err}")
             self.sleep(2 ** attempt)
         raise SearchFatal(f"{self.name} failed 5 times. {err}")
+
+    def check(self) -> None:
+        """One real search before any model call is paid for: raises SearchFatal if the key or account does not work."""
+        self._post(self.backend["body"]("United States Congress", date(2022, 1, 1), self.w))
+        log_call(self.cfg["paths"]["call_log"], {"stage": "search", "model": self.name, "query": "(key check)",
+                 "web_searches": 1, "cost_usd": search_cost(self.cfg["prices"], self.name), "status": "ok"})
 
     def search(self, query: str, speech_date: str, meta: dict[str, Any] | None = None) -> dict[str, Any]:
         w, cutoff = self.w, date.fromisoformat(str(speech_date)[:10])

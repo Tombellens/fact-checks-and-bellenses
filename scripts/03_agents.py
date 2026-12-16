@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import pandas as pd  # noqa: E402
 
 from fcb.agents import AGENTS, checkable_claims, estimate_memory_cost, run_memory, verdict_rows  # noqa: E402
-from fcb.search import require_search_key  # noqa: E402
+from fcb.search import Searcher, SearchFatal, require_search_key  # noqa: E402
 from fcb.web_agent import WebAgent, estimate_web_cost, search_rows  # noqa: E402
 from fcb.config import load_config  # noqa: E402
 from fcb.costs import require_api_key, check_budget, total_spend  # noqa: E402
@@ -66,6 +66,12 @@ def main() -> None:
         require_search_key(cfg)
     check_budget(cfg, est, args.i_approved)
 
+    if "web" in agents:
+        try:
+            Searcher(cfg).check()
+        except SearchFatal as e:
+            raise SystemExit(f"{e} No model calls were made.")
+
     import anthropic
 
     client = anthropic.Anthropic()
@@ -77,7 +83,10 @@ def main() -> None:
             if a == "memory":
                 res = run_memory(client, cfg, claims, m, poll)
             else:
-                res = WebAgent(client, cfg, m, mode=args.mode, poll_seconds=poll).run(claims)
+                try:
+                    res = WebAgent(client, cfg, m, mode=args.mode, poll_seconds=poll).run(claims)
+                except SearchFatal as e:
+                    raise SystemExit(f"Stopped: {e} Finished turns are saved; rerun the same command to continue.")
                 pages += search_rows(m, res)
             rows += verdict_rows(a, m, res)
 
